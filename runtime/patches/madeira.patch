@@ -1,0 +1,1105 @@
+diff --git a/app/Madeira/FEXBridge.mm b/app/Madeira/FEXBridge.mm
+index 63192b5..c334497 100644
+--- a/app/Madeira/FEXBridge.mm
++++ b/app/Madeira/FEXBridge.mm
+@@ -661,7 +661,7 @@ int64_t fex_test_execute(void) {
+     *(--sp) = 0;    // argc = 0
+     stack_addr = reinterpret_cast<uint64_t>(sp);
+ 
+-    fex_log("Stack at 0x%llx (base=%p, size=0x%x)",
++    fex_log("Stack at 0x%llx (base=%p, size=0x%llx)",
+             (unsigned long long)stack_addr, stack_mem, GUEST_STACK_SIZE);
+ 
+     // Create a thread for execution
+@@ -731,7 +731,7 @@ int64_t fex_test_execute(void) {
+     fex_log("Frame RIP=0x%llx, RSP=0x%llx",
+             (unsigned long long)Thread->CurrentFrame->State.rip,
+             (unsigned long long)Thread->CurrentFrame->State.gregs[FEXCore::X86State::REG_RSP]);
+-    fex_log("InterruptFaultPage at %p (value=%d)",
++    fex_log("InterruptFaultPage at %p (value=%p)",
+             &Thread->InterruptFaultPage, Thread->InterruptFaultPage);
+     fex_log("SyscallHandlerObj=%p, SyscallHandlerFunc=%p",
+             (void*)Thread->CurrentFrame->Pointers.SyscallHandlerObj,
+@@ -762,7 +762,7 @@ int64_t fex_test_execute(void) {
+         }
+         fex_log("WATCHDOG: Execution timed out after 5s!");
+     });
+-    watchdog.detach();
++    // Keep the watcher joined before releasing the referenced stack flag/thread.
+ 
+     fex_log("Executing x86-64 code through FEXCore...");
+ 
+@@ -777,6 +777,7 @@ int64_t fex_test_execute(void) {
+     }
+ 
+     execution_done.store(true);
++    watchdog.join();
+ 
+     g_exit_jmp_set = false;
+ 
+diff --git a/app/Madeira/WineProcessBridge.m b/app/Madeira/WineProcessBridge.m
+index 968071f..5b59b00 100644
+--- a/app/Madeira/WineProcessBridge.m
++++ b/app/Madeira/WineProcessBridge.m
+@@ -1402,7 +1402,7 @@ static void *wine_process_thread(void *arg) {
+ 
+         // Set environment for Wine
+         setenv("WINEPREFIX", g_prefix_path, 1);
+-        setenv("HOME", g_prefix_path, 1);
++        // AirmaiDX preserves the host HOME; WINEPREFIX is explicitly set.
+ 
+         // Skip check_command_line / reexec_loader
+         setenv("WINELOADERNOEXEC", "1", 1);
+@@ -2098,13 +2098,26 @@ static void *wine_process_thread(void *arg) {
+             NSString *prefix = [NSString stringWithUTF8String:g_prefix_path];
+             NSString *sys32Dir = [prefix stringByAppendingPathComponent:@"drive_c/windows/system32"];
+             NSFileManager *fm = [NSFileManager defaultManager];
++            const char *legacy_crt = getenv("AIRMAI_LEGACY_X64_CRT");
++            NSString *legacyCRT = legacy_crt && !strcmp(legacy_crt, "1")
++                ? [bundlePath stringByAppendingPathComponent:@"RuntimeProbes/LegacyCRT"] : nil;
++            NSString *(^systemDLL)(NSString *, NSString *) = ^NSString *(NSString *name, NSString *directory) {
++                if (legacyCRT && ([name isEqualToString:@"msvcr110.dll"] || [name isEqualToString:@"msvcp110.dll"])) {
++                    NSString *alternative = [legacyCRT stringByAppendingPathComponent:name];
++                    if ([fm fileExistsAtPath:alternative]) {
++                        dprintf(STDERR_FILENO, "[airmai-legacy-crt] selected x86-64 %s\n", name.UTF8String);
++                        return alternative;
++                    }
++                }
++                return [directory stringByAppendingPathComponent:name];
++            };
+ 
+             [fm createDirectoryAtPath:sys32Dir withIntermediateDirectories:YES attributes:nil error:nil];
+ 
+             NSArray *dlls = [fm contentsOfDirectoryAtPath:dllSource error:nil];
+             int linked = 0;
+             for (NSString *dll in dlls) {
+-                NSString *src = [dllSource stringByAppendingPathComponent:dll];
++                NSString *src = systemDLL(dll, dllSource);
+                 NSString *dst = [sys32Dir stringByAppendingPathComponent:dll];
+                 // Remove stale symlinks and re-create (bundle path changes on reinstall)
+                 [fm removeItemAtPath:dst error:nil];
+@@ -2170,7 +2183,7 @@ static void *wine_process_thread(void *arg) {
+                     for (NSString *f in files) {
+                         NSString *dst = [farmDir stringByAppendingPathComponent:f];
+                         [fm removeItemAtPath:dst error:nil];  // self-heal stale links on reinstall
+-                        NSString *src = [archSource stringByAppendingPathComponent:f];
++                        NSString *src = i == 0 ? systemDLL(f, archSource) : [archSource stringByAppendingPathComponent:f];
+                         if ([fm createSymbolicLinkAtPath:dst withDestinationPath:src error:nil])
+                             farmLinked++;
+                     }
+diff --git a/app/Madeira/WineServerBridge.m b/app/Madeira/WineServerBridge.m
+index 7e10ca0..205a35f 100644
+--- a/app/Madeira/WineServerBridge.m
++++ b/app/Madeira/WineServerBridge.m
+@@ -100,7 +100,8 @@ static void *wineserver_thread_func(void *arg) {
+ 
+         // Set up environment for wineserver
+         setenv("WINEPREFIX", g_prefix_path, 1);
+-        setenv("HOME", g_prefix_path, 1);  // Fallback if WINEPREFIX not used
++        // AirmaiDX: WINEPREFIX scopes Wine; preserve the host app's HOME so
++        // Foundation continues resolving its own Documents/Library correctly.
+ 
+         wine_log_msg("WINEPREFIX=%s", g_prefix_path);
+ 
+diff --git a/build/dxmt-ios/build.sh b/build/dxmt-ios/build.sh
+index ceee4d7..61c7d89 100755
+--- a/build/dxmt-ios/build.sh
++++ b/build/dxmt-ios/build.sh
+@@ -348,6 +348,13 @@ echo "=== Archiving libdxmt_unix.a ==="
+ xcrun -sdk iphoneos ar rcs "$OUT_LIB" "$OBJ_DIR"/*.o
+ echo "Built: $OUT_LIB ($(wc -c < "$OUT_LIB" | tr -d ' ') bytes)"
+ 
++# AirmaiDX can compile this adapter while LLVM itself is still building.
++# Never package a partial set of LLVM archives in that case.
++if [ "${MADEIRA_DEFER_LLVM_MERGE:-0}" = 1 ]; then
++    echo "LLVM merge deferred until the LLVM build completes."
++    exit 0
++fi
++
+ # The app links libdxmt_combined.a (this unix side merged with the LLVM archives
+ # airconv needs), NOT libdxmt_unix.a. Refreshing only the latter is how a change
+ # here reaches nothing: the app would keep linking the previous objects and the
+diff --git a/build/ffmpeg/build.sh b/build/ffmpeg/build.sh
+index c9e773c..dee6104 100755
+--- a/build/ffmpeg/build.sh
++++ b/build/ffmpeg/build.sh
+@@ -65,7 +65,7 @@ for a in "$@"; do
+ done
+ 
+ SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+-JOBS=$(sysctl -n hw.ncpu)
++JOBS=${JOBS:-3}
+ 
+ # ------------------------------------------------------------------ verify
+ mkdir -p "$OBJ_DIR"
+diff --git a/build/freetype-ios/build.sh b/build/freetype-ios/build.sh
+index 308efab..97db06c 100644
+--- a/build/freetype-ios/build.sh
++++ b/build/freetype-ios/build.sh
+@@ -30,5 +30,5 @@ cmake -S "$SRC" -B "$BUILD_DIR/build" -G "Unix Makefiles" \
+   -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON \
+   -DCMAKE_C_FLAGS="-fno-stack-protector"
+ 
+-cmake --build "$BUILD_DIR/build" -j8
++cmake --build "$BUILD_DIR/build" -j"${JOBS:-3}"
+ echo "Done: $BUILD_DIR/build/libfreetype.a"
+diff --git a/build/gnutls-ios/build.sh b/build/gnutls-ios/build.sh
+index bdf6c33..7d4a702 100755
+--- a/build/gnutls-ios/build.sh
++++ b/build/gnutls-ios/build.sh
+@@ -42,7 +42,7 @@ export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+ export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
+ 
+ HOST=aarch64-apple-darwin
+-JOBS=$(sysctl -n hw.ncpu)
++JOBS=${JOBS:-3}
+ 
+ mkdir -p "$OBJ_DIR" "$PREFIX"
+ 
+diff --git a/build/ntdll-unix/build.sh b/build/ntdll-unix/build.sh
+index 2a43bd4..2abf88a 100755
+--- a/build/ntdll-unix/build.sh
++++ b/build/ntdll-unix/build.sh
+@@ -102,6 +102,20 @@ compile_unixlib() {
+     fi
+ }
+ 
++if [ "${1:-}" = "--network-only" ]; then
++    [ -f "$APP_LIB" ] || { echo "Build the full iOS ntdll archive first." >&2; exit 1; }
++    compile_one "$BUILD_DIR/icmp_unixlib_ios.c" "icmp_unixlib_ios"
++    compile_one "$BUILD_DIR/virtual_ios.c" "virtual"
++    compile_unixlib "$BUILD_DIR/dnsapi_unixlib_ios.c" "dnsapi_unixlib" "dnsapi" \
++        -I"$WINE_SRC/dlls/dnsapi"
++    [ "$FAILED" -eq 0 ] || { echo "Failed files:$FAILED_FILES" >&2; exit 1; }
++    cp "$APP_LIB" "$OBJ_DIR/libntdll_network.a"
++    xcrun ar rcs "$OBJ_DIR/libntdll_network.a" \
++        "$OBJ_DIR/virtual.o" "$OBJ_DIR/icmp_unixlib_ios.o" "$OBJ_DIR/dnsapi_unixlib.o"
++    mv "$OBJ_DIR/libntdll_network.a" "$APP_LIB"
++    exit 0
++fi
++
+ echo "=== Building ntdll unix (iOS) ==="
+ 
+ # iOS-Madeira 2026-05-13: silent audio driver — provides a null
+@@ -186,6 +200,7 @@ compile_unixlib "$WINE_SRC/dlls/winevulkan/vulkan_thunks.c" "winevulkan_thunks"
+ # iOS-Madeira 2026-08-03 (#79 transport): in-process NSI TCP connection
+ # tables (nsiproxy.sys is not shipped; PE nsi.dll falls back to this).
+ compile_one "$BUILD_DIR/nsi_unixlib_ios.c" "nsi_unixlib_ios"
++compile_one "$BUILD_DIR/icmp_unixlib_ios.c" "icmp_unixlib_ios"
+ # iOS-Madeira: the other NSI tables (network interfaces, IP addresses,
+ # routes) from Wine's own BSD providers, wine/dlls/nsiproxy.sys/ndis.c and
+ # ip.c, behind nsiproxy.sys's table dispatcher (nsi_network_ios.c).
+@@ -233,7 +248,7 @@ else
+     FAILED_FILES="$FAILED_FILES wg_parser_apple_ios"
+ fi
+ 
+-for src in $WINE_SRC/dlls/ntdll/unix/*.c; do
++for src in "$WINE_SRC"/dlls/ntdll/unix/*.c; do
+     name=$(basename "$src" .c)
+ 
+     # Use patched versions for specific files
+@@ -289,13 +304,15 @@ echo ""
+ echo "Results: $SUCCEEDED succeeded, $FAILED failed"
+ if [ -n "$FAILED_FILES" ]; then
+     echo "Failed:$FAILED_FILES"
++    echo "Not publishing an archive from failed or stale objects." >&2
++    exit 1
+ fi
+ 
+ echo ""
+ echo "=== Building libntdll_unix.a ==="
+ ar rcs "$OBJ_DIR/libntdll_unix.a" \
+     "$OBJ_DIR/audio_null_ios.o" "$OBJ_DIR/madsync.o" "$OBJ_DIR/nsi_unixlib_ios.o" \
+-    "$OBJ_DIR/nsi_network_ios.o" "$OBJ_DIR/nsi_ndis.o" "$OBJ_DIR/nsi_ip.o" \
++    "$OBJ_DIR/icmp_unixlib_ios.o" "$OBJ_DIR/nsi_network_ios.o" "$OBJ_DIR/nsi_ndis.o" "$OBJ_DIR/nsi_ip.o" \
+     "$OBJ_DIR/gnutls_symtab_ios.o" "$OBJ_DIR/ws2_32_unixlib.o" \
+     "$OBJ_DIR/bcrypt_unixlib.o" "$OBJ_DIR/secur32_unixlib.o" "$OBJ_DIR/crypt32_unixlib.o" \
+     "$OBJ_DIR/dwrite_unixlib.o" "$OBJ_DIR/dnsapi_unixlib.o" "$OBJ_DIR/opengl32_wgl.o" "$OBJ_DIR/opengl32_thunks.o" \
+diff --git a/build/ntdll-unix/compile_patched.sh b/build/ntdll-unix/compile_patched.sh
+index eb5423f..a61b90c 100755
+--- a/build/ntdll-unix/compile_patched.sh
++++ b/build/ntdll-unix/compile_patched.sh
+@@ -49,6 +49,11 @@ compile_one "$BUILD_DIR/signal_arm64_ios.c" "signal_arm64.o"
+ 
+ echo ""
+ echo "=== Rebuilding libntdll_unix.a ==="
++# Preserve modules added by targeted builds (e.g. ICMP/DNS networking).
++# The published app archive is authoritative; obj may predate those additions.
++if [ -f "$APP_LIB" ]; then
++    cp "$APP_LIB" "$OBJ_DIR/libntdll_unix.a"
++fi
+ # Update existing archive with recompiled objects
+ if [ -f "$OBJ_DIR/libntdll_unix.a" ]; then
+     for obj in loader.o process.o server.o virtual.o signal_arm64.o; do
+diff --git a/build/ntdll-unix/dnsapi_unixlib_ios.c b/build/ntdll-unix/dnsapi_unixlib_ios.c
+index 57a3d76..1e83dcc 100644
+--- a/build/ntdll-unix/dnsapi_unixlib_ios.c
++++ b/build/ntdll-unix/dnsapi_unixlib_ios.c
+@@ -68,6 +68,9 @@
+ 
+ #include <stdio.h>
+ #include <string.h>
++#include <strings.h>
++#include <stdlib.h>
++#include "airmai_dns_wire.h"
+ #include <unistd.h>
+ #include <dlfcn.h>
+ #include <pthread.h>
+@@ -164,12 +167,59 @@ static int ios_resolv_init(void)
+     return -1;
+ }
+ 
++/* GetAddrInfo and DnsQuery otherwise take different host resolver paths.
++ * Use the iOS scoped resolver for exactly the configured external game names.
++ * The original query is still available for all other DNS types/names and
++ * whenever the system cannot supply a usable address. */
++static int airmai_dns_matches(const char *query, const char *configured)
++{
++    if (!configured || !*configured) return 0;
++    size_t q = strlen(query), c = strlen(configured);
++    if (q && query[q-1] == '.') --q;
++    if (c && configured[c-1] == '.') --c;
++    return q && q == c && !strncasecmp(query, configured, q);
++}
++
++static int airmai_dns_game_query(const char *name, unsigned char *answer, int len)
++{
++    const char *role = airmai_dns_matches(name, getenv("AIRMAI_DNS_GAME_HOST")) ? "game" :
++                       airmai_dns_matches(name, getenv("AIRMAI_DNS_AIME_HOST")) ? "aime" : NULL;
++    if (!role || len < 0) return -1;
++
++    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
++    struct addrinfo *list = NULL;
++    uint32_t addresses[8];
++    size_t count = 0;
++    int status = getaddrinfo(name, NULL, &hints, &list);
++    if (!status) {
++        for (struct addrinfo *p = list; p && count < 8; p = p->ai_next) {
++            if (p->ai_family != AF_INET || !p->ai_addr || p->ai_addrlen < sizeof(struct sockaddr_in)) continue;
++            uint32_t value = ((const struct sockaddr_in *)p->ai_addr)->sin_addr.s_addr;
++            uint32_t host = ntohl(value);
++            if (!host || (host >> 24) == 127 || (host >> 28) >= 14 ||
++                (host & 0xfffe0000u) == 0xc6120000u) continue;
++            size_t i = 0;
++            while (i < count && addresses[i] != value) ++i;
++            if (i == count) addresses[count++] = value;
++        }
++        if (list) freeaddrinfo(list);
++    }
++    size_t size = airmai_dns_a_answer(name, addresses, count, answer, len);
++    static unsigned logged;
++    if (__sync_fetch_and_add(&logged, 1) < 16)
++        dprintf(STDERR_FILENO, "[airmai-network] Windows DNS %s: %s (%zu answers)\n",
++                role, size ? "system-resolved" : "original fallback", size ? count : 0);
++    return size ? (int)size : -1;
++}
++
+ static int ios_resolv_query( const char *dname, int class, int type,
+                              unsigned char *answer, int anslen )
+ {
+     struct __res_state *state = ios_resolv_state();
+     int ret;
+ 
++    if (class == ns_c_in && type == ns_t_a &&
++        (ret = airmai_dns_game_query(dname, answer, anslen)) >= 0) return ret;
+     if (state != &ios_resolv_null_state)
+     {
+         IOS_RESOLV_SYM( p_nquery, ios_res_nquery_fn, "res_9_nquery", "res_nquery" )
+diff --git a/build/ntdll-unix/env_ios.c b/build/ntdll-unix/env_ios.c
+index 762d0cd..c71812f 100644
+--- a/build/ntdll-unix/env_ios.c
++++ b/build/ntdll-unix/env_ios.c
+@@ -522,6 +522,13 @@ const WCHAR *ntdll_get_data_dir(void)
+  */
+ static void set_process_name( const char *name )
+ {
++#ifdef WINE_IOS
++    /* All guests are threads in the UIKit host. setprogname() retains its
++     * argument rather than copying it; main_argv may point into a Wine
++     * thread's stack, which is unmapped after the guest exits. Native Metal
++     * workers then dereference a dangling process name. Keep the host name. */
++    (void)name;
++#else
+     char *p;
+ 
+ #ifdef HAVE_SETPROCTITLE
+@@ -538,6 +545,7 @@ static void set_process_name( const char *name )
+ #endif
+     prctl( PR_SET_NAME, name );
+ #endif
++#endif /* !WINE_IOS */
+ }
+ 
+ 
+diff --git a/build/ntdll-unix/server_ios.c b/build/ntdll-unix/server_ios.c
+index dc30fc6..569923a 100644
+--- a/build/ntdll-unix/server_ios.c
++++ b/build/ntdll-unix/server_ios.c
+@@ -6725,8 +6725,12 @@ void server_init_process_done(void)
+     /* On iOS, the parent's PE code (CreateProcessInternalW) should call
+      * NtResumeThread to unsuspend the child. But since we use thread-based
+      * CreateProcess, the resume mechanism may not work correctly.
+-     * Force suspend=0 so the child proceeds immediately. */
+-    if (suspend)
++     * Legacy clients force suspend=0 here. Managed Airmai sessions opt back
++     * into the normal wait_suspend path before LdrInitializeThunk; otherwise
++     * a CREATE_SUSPENDED GUI child takes the loader lock and blocks in GDI,
++     * while its injector's remote thread waits on that same loader lock. */
++    const char *honor_start_suspend = getenv("MADEIRA_HONOR_START_SUSPEND");
++    if (suspend && !(honor_start_suspend && !strcmp(honor_start_suspend, "1")))
+     {
+         dprintf(STDERR_FILENO, "[Wine init_done] overriding suspend=%d → 0 for iOS\n", suspend);
+         suspend = 0;
+diff --git a/build/ntdll-unix/signal_arm64_ios.c b/build/ntdll-unix/signal_arm64_ios.c
+index ed0e3be..5e4aba7 100644
+--- a/build/ntdll-unix/signal_arm64_ios.c
++++ b/build/ntdll-unix/signal_arm64_ios.c
+@@ -3198,6 +3198,141 @@ static uint8_t exc_peek8( uint64_t addr )
+ 
+ static struct ios_fault_progress ios_fault_progress_last;
+ 
++static int airmai_guard_native_frame_probe;
++static int airmai_native_mono_store;
++
++#include "airmai_write_alias.h"
++
++static int airmai_is_translator_pc(uint64_t pc)
++{
++    extern void *ios_jit_pool_copy_owner(const void *, void **);
++    IMAGE_DOS_HEADER dos;
++    IMAGE_NT_HEADERS64 nt;
++    IMAGE_EXPORT_DIRECTORY exports;
++    char name[24] = {0};
++    void *pe = NULL;
++    mach_vm_size_t got;
++#define AIRMAI_MODULE_READ(addr, dest) \
++    (mach_vm_read_overwrite(mach_task_self(), (mach_vm_address_t)(addr), sizeof(dest), \
++        (mach_vm_address_t)&(dest), &got) == KERN_SUCCESS && got == sizeof(dest))
++    ios_jit_pool_copy_owner((const void *)(uintptr_t)pc, &pe);
++    return pe && AIRMAI_MODULE_READ(pe, dos) && dos.e_magic == IMAGE_DOS_SIGNATURE &&
++        dos.e_lfanew >= 0 && dos.e_lfanew <= 0x1000 &&
++        AIRMAI_MODULE_READ((uintptr_t)pe + dos.e_lfanew, nt) && nt.Signature == IMAGE_NT_SIGNATURE &&
++        nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress &&
++        AIRMAI_MODULE_READ((uintptr_t)pe + nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress, exports) &&
++        exports.Name < nt.OptionalHeader.SizeOfImage &&
++        AIRMAI_MODULE_READ((uintptr_t)pe + exports.Name, name) && !strcmp(name, "libarm64ecfex.dll");
++#undef AIRMAI_MODULE_READ
++}
++
++/* The native backpatch helper owns its invalidation mutex while storing.
++ * Re-entering the translator for that store's access violation deadlocks.
++ * Complete precisely that plain store through a temporary shared RW alias;
++ * the original stays read-only, and the helper still unlocks and invalidates.
++ */
++static int airmai_complete_native_mono_store(arm_thread_state64_t *state, uintptr_t address, uintptr_t teb)
++{
++    extern unsigned char ios_reclaim_page_vprot(unsigned long long);
++    extern int ios_native_store_in_user_range(uintptr_t, unsigned);
++    uint64_t pc = arm_thread_state64_get_pc(*state), lock[2], value = state->__x[22];
++    uint32_t insn, sequence[5];
++    mach_vm_size_t got;
++    kern_return_t status;
++    unsigned size, first_prot, last_prot;
++    static unsigned done, failed;
++    if (!airmai_native_mono_store || !teb || address != state->__x[26] || address != state->__x[19]) return 0;
++    if (mach_vm_read_overwrite(mach_task_self(), pc, sizeof(insn), (mach_vm_address_t)&insn, &got) || got != sizeof(insn)) return 0;
++    if (insn == 0xf9000356) size = 8;
++    else if (insn == 0xb9000356) size = 4;
++    else return 0;
++    if ((state->__x[20] & 0xff) != size || !ios_native_store_in_user_range(address, size) ||
++        !airmai_is_translator_pc(pc)) return 0;
++    if (mach_vm_read_overwrite(mach_task_self(), pc - (size == 4 ? 8 : 0), sizeof(sequence),
++                              (mach_vm_address_t)sequence, &got) || got != sizeof(sequence) ||
++        sequence[0] != 0xf9000356 || sequence[1] != 0x14000002 || sequence[2] != 0xb9000356 ||
++        sequence[3] != 0x91022320 || (sequence[4] & 0xfc000000) != 0x94000000) return 0;
++    if (mach_vm_read_overwrite(mach_task_self(), state->__x[25] + 0x88, sizeof(lock),
++                              (mach_vm_address_t)lock, &got) || got != sizeof(lock)) return 0;
++    first_prot = ios_reclaim_page_vprot(address);
++    last_prot = ios_reclaim_page_vprot(address + size - 1);
++    if (!(lock[0] & 0x80000000u) || lock[1] != teb ||
++        (first_prot & 0x3f) != 0x25 || (last_prot & 0x3f) != 0x25)
++    {
++        if (++failed <= 4) dprintf(2, "[airmai-mono-store] rejected preconditions word=%llx owner=%p teb=%p vprot=%x/%x\n",
++                                  (unsigned long long)lock[0], (void *)(uintptr_t)lock[1], (void *)teb, first_prot, last_prot);
++        return 0;
++    }
++    status = airmai_write_readonly_alias(address, &value, size);
++    if (status != KERN_SUCCESS)
++    {
++        if (++failed <= 4) dprintf(2, "[airmai-mono-store] alias write declined status=%d pc=%p target=%p\n",
++                                  status, (void *)(uintptr_t)pc, (void *)address);
++        return 0;
++    }
++    __darwin_arm_thread_state64_set_pc_fptr(*state, (void *)(uintptr_t)(pc + 4));
++    if (++done <= 8 || !(done & 1023))
++        dprintf(2, "[airmai-mono-store] completed size=%u pc=%p target=%p count=%u; original remains read-only\n",
++                size, (void *)(uintptr_t)pc, (void *)address, done);
++    return 1;
++}
++
++/* Platform adapter for one identified diagnostic frame walk in the pinned
++ * ARM64EC translator. A guest RBP can look like a native frame link just above
++ * StackBase. The optional diagnostic must stop there instead of faulting while
++ * the translator owns its write mutex. This does not alter translator sources,
++ * code bytes, mutex state, or game exception handling. All reads here are Mach
++ * checked; the exact module, instruction sequence and stack boundary must match.
++ */
++static int airmai_end_invalid_frame_probe( arm_thread_state64_t *state, uintptr_t address, uintptr_t teb )
++{
++    extern void *ios_jit_pool_copy_owner( const void *, void ** );
++    uint64_t pc = __darwin_arm_thread_state64_get_pc(*state), bounds[3];
++    uint32_t insns[3];
++    IMAGE_DOS_HEADER dos;
++    IMAGE_NT_HEADERS64 nt;
++    IMAGE_EXPORT_DIRECTORY exports;
++    char name[24] = {0};
++    void *pe = NULL;
++    mach_vm_size_t got;
++    static unsigned count;
++#define AIRMAI_FRAME_READ(addr, dest) \
++    (mach_vm_read_overwrite(mach_task_self(), (mach_vm_address_t)(addr), sizeof(dest), \
++        (mach_vm_address_t)&(dest), &got) == KERN_SUCCESS && got == sizeof(dest))
++    if (!airmai_guard_native_frame_probe || !teb || !AIRMAI_FRAME_READ(pc, insns)) return 0;
++    /* The two diagnostic frame links are read on different paths through
++     * WritePriorityMutex::Mutex::lock. In either case only the unavailable
++     * diagnostic return address is discarded, after verifying the module. */
++    BOOL pair = insns[0] == 0xa9402a0c && insns[1] == 0xaa1f03eb && insns[2] == 0xf2400d9f &&
++                address == state->__x[16];
++    BOOL last = insns[0] == 0xf940058b && insns[1] == 0x14000062 && insns[2] == 0xb0001049 &&
++                address == state->__x[12] + 8;
++    if (!pair && !last) return 0;
++    if (!AIRMAI_FRAME_READ(teb, bounds) || bounds[1] <= bounds[2] ||
++        state->__sp < bounds[2] || state->__sp >= bounds[1] ||
++        address < bounds[1] || address - bounds[1] > 0x10000) return 0;
++    ios_jit_pool_copy_owner((const void *)(uintptr_t)pc, &pe);
++    if (!pe || !AIRMAI_FRAME_READ(pe, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
++        dos.e_lfanew < 0 || dos.e_lfanew > 0x1000 ||
++        !AIRMAI_FRAME_READ((uintptr_t)pe + dos.e_lfanew, nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
++        !nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress ||
++        !AIRMAI_FRAME_READ((uintptr_t)pe + nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress, exports) ||
++        exports.Name >= nt.OptionalHeader.SizeOfImage ||
++        !AIRMAI_FRAME_READ((uintptr_t)pe + exports.Name, name) || strcmp(name, "libarm64ecfex.dll")) return 0;
++    if (pair)
++    {
++        state->__x[12] = 0;
++        state->__x[10] = 0;
++    }
++    else state->__x[11] = 0;
++    __darwin_arm_thread_state64_set_pc_fptr(*state, (void *)(uintptr_t)(pc + 4));
++    if (++count <= 8)
++        dprintf(2, "[airmai-frame-probe] ended diagnostic walk at StackBase=%p rejected=%p pc=%p count=%u\n",
++                (void *)(uintptr_t)bounds[1], (void *)address, (void *)(uintptr_t)pc, count);
++    return 1;
++#undef AIRMAI_FRAME_READ
++}
++
+ static void *ios_mach_exception_thread( void *arg )
+ {
+     mach_port_t port = (mach_port_t)(uintptr_t)arg;
+@@ -6793,6 +6928,16 @@ dispatch_guest_fault:
+                 }
+             }
+ 
++            if (!handled && req->exception == EXC_BAD_ACCESS)
++                handled = airmai_complete_native_mono_store(&state, fault_addr, thread_teb);
++
++            /* This native diagnostic executes while the translator owns its
++             * invalidation lock. Recognize it before guest exception delivery:
++             * that delivery claims PE-native faults too and re-enters the
++             * translator, so a later guard cannot prevent recursive locking. */
++            if (!handled && req->exception == EXC_BAD_ACCESS)
++                handled = airmai_end_invalid_frame_probe(&state, fault_addr, thread_teb);
++
+             /* ml369 (#63): last-resort in-process guest exception delivery.
+              * Nothing above claimed the fault; declining it is a death
+              * sentence under StikDebug (the stub cannot inject signals, so
+@@ -8543,6 +8688,10 @@ static void ios_setup_mach_exception_handler( thread_t pe_thread, uintptr_t teb,
+     /* One-time initialization: create shared port and handler thread */
+     if (!ios_exc_handler_started)
+     {
++        const char *airmai_frame_guard = getenv("AIRMAI_GUARD_NATIVE_FRAME_PROBE");
++        airmai_guard_native_frame_probe = airmai_frame_guard && !strcmp(airmai_frame_guard, "1");
++        const char *airmai_mono_store = getenv("AIRMAI_MONO_NATIVE_STORE");
++        airmai_native_mono_store = airmai_mono_store && !strcmp(airmai_mono_store, "1");
+         extern struct _KUSER_SHARED_DATA *user_shared_data;
+         ios_exc_usd = (uintptr_t)user_shared_data;
+ 
+diff --git a/build/ntdll-unix/thread_ios.c b/build/ntdll-unix/thread_ios.c
+index 559c8dd..7079ffa 100644
+--- a/build/ntdll-unix/thread_ios.c
++++ b/build/ntdll-unix/thread_ios.c
+@@ -2020,6 +2020,22 @@ NTSTATUS WINAPI NtCreateThreadEx( HANDLE *handle, ACCESS_MASK access, OBJECT_ATT
+         union apc_call call;
+         union apc_result result;
+ 
++        /* Airmai: a native builtin can pass its own RX pool implementation
++         * (DbgUiRemoteBreakin does this). That copy belongs to the creator,
++         * whereas the target must resolve the original PE VA using its own
++         * module owner. Guest allocations and non-pool pointers are unchanged. */
++        {
++            extern uint64_t ios_jit_reverse_translate( uint64_t, uint64_t * );
++            uint64_t module = 0;
++            uint64_t entry = ios_jit_reverse_translate( (uint64_t)(uintptr_t)start, &module );
++            if (entry && module && entry != (uint64_t)(uintptr_t)start)
++            {
++                dprintf( 2, "[remote-thread-entry] pool=%p -> pe=%p module=%p\n",
++                         (void *)start, (void *)(uintptr_t)entry, (void *)(uintptr_t)module );
++                start = (PRTL_THREAD_START_ROUTINE)(uintptr_t)entry;
++            }
++        }
++
+         memset( &call, 0, sizeof(call) );
+ 
+         call.create_thread.type      = APC_CREATE_THREAD;
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index 06cd0d1..1d4ab24 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -12575,6 +12575,7 @@ extern const void *crypt32_unix_call_funcs[];
+  * tables — nsiproxy.sys is not shipped, PE nsi.dll falls back to this
+  * when \\.\Nsi can't be opened. See nsi_unixlib_ios.c */
+ extern const void *nsi_unix_call_funcs[];
++extern const void *iphlpapi_icmp_unix_call_funcs[];
+ 
+ /* dnsapi's unix side (the system resolver), compiled from upstream
+  * dlls/dnsapi/libresolv.c by build/ntdll-unix/dnsapi_unixlib_ios.c. Without it
+@@ -12940,6 +12941,10 @@ static NTSTATUS load_builtin_unixlib( void *module, BOOL wow, const void **funcs
+                           : "winegstreamer (wma, libav*; 64-bit)";
+             funcs64 = (const void *)winegstreamer_unix_call_funcs;
+             funcs_wow64 = (const void *)winegstreamer_unix_call_wow64_funcs;
++        } else if (!wow && match && strstr(match, "iphlpapi.dll")) {
++            libname = "iphlpapi (IPv4 ICMP)";
++            funcs64 = (const void *)iphlpapi_icmp_unix_call_funcs;
++            funcs_wow64 = NULL;
+         } else if (match && strstr(match, "nsi.dll")) {
+             libname = "nsi (rev=ml472)";
+             funcs64 = (const void *)nsi_unix_call_funcs;
+@@ -13263,6 +13268,18 @@ unsigned char ios_reclaim_page_vprot( unsigned long long va )
+     return get_page_vprot( (const void *)(uintptr_t)va );
+ }
+ 
++/* Exception-thread range check: do not acquire virtual_mutex here. The
++ * suspended thread may own it. Use Wine's configured limits rather than an
++ * observed Mono allocation band, which changes as the managed heap grows. */
++int ios_native_store_in_user_range( uintptr_t address, unsigned size )
++{
++    uintptr_t limit = (uintptr_t)user_space_limit;
++    if (host_addr_space_limit && (uintptr_t)host_addr_space_limit < limit)
++        limit = (uintptr_t)host_addr_space_limit;
++    return size && address >= (uintptr_t)address_space_start &&
++           address < limit && size <= limit - address;
++}
++
+ 
+ /***********************************************************************
+  *           get_host_page_vprot
+@@ -18241,6 +18258,23 @@ static int ios_guest_anon_rwx_view_ok( const struct file_view *view )
+     return (view->size & 0xffff) != 0;   /* data, not a code chunk: see above */
+ }
+ 
++/* Airmai: opt-in for x64 guest JIT allocations, including Mono's 1 MiB
++ * chunks. These contain x64 bytes, not host instructions. Preserve Wine's
++ * EXEC bookkeeping and FEX's normal SMC trap/untrap, but keep the host view
++ * R/RW. Native EC code and existing aliases must retain their pool backing.
++ * Restrict this to allocations originally RWX and >=64 KiB, so native
++ * thunk allocations and RW->RX transitions keep the existing behaviour. */
++static int ios_x64_rwx_plain_enabled(void)
++{
++    static int cached = -1;
++    if (cached < 0)
++    {
++        const char *s = getenv( "MADEIRA_X64_RWX_PLAIN" );
++        cached = s && s[0] == '1' && !s[1];
++    }
++    return cached;
++}
++
+ /* ml1279: anonymous RWX memory in a 32-bit guest window, code chunks included.
+  *
+  * Nothing there is ever executed by the host: FEX decodes the x86 bytes and runs its own
+@@ -18352,6 +18386,25 @@ static int ios_guest_anon_rwx_is_host_data( const void *base, size_t size )
+         any = 0;
+     }
+ 
++    if (ios_x64_rwx_plain_enabled() && arm64ec_view && !ios_alloc_ec_code &&
++        e > b && !ios_wow_in_window( base ) &&
++        !(rx && e > rx && b < rx + ios_jit_pool_size_global) &&
++        !ios_jit_anon_alias_find_cover( (void *)base, size, &cov_rw, &cov_rx ))
++    {
++        for (a = b; a < e; )
++        {
++            struct file_view *view = find_view( (const void *)a, 1 );
++            if (!view) { a = (a + 0x1000) & ~(uintptr_t)0xfff; continue; }
++            if (!ios_wow_rwx_view_ok( view ) || view->size < 0x10000 ||
++                (view->protect & (VPROT_WRITE | VPROT_EXEC)) != (VPROT_WRITE | VPROT_EXEC))
++            { any = -1; break; }
++            any = 1;
++            a = (uintptr_t)view->base + view->size;
++        }
++        if (any == 1) return 1;
++        any = 0;
++    }
++
+     if (!ios_guest_rwx_data_enabled() || ios_alloc_ec_code || !arm64ec_view) return 0;
+     if (e <= b) return 0;
+     if (rx && e > rx && b < rx + ios_jit_pool_size_global) return 0;
+@@ -26966,7 +27019,8 @@ static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_inf
+             /* ml986: rdr56 lost the line that mattered -- the 12 desktop refusals
+              * used the whole budget before the main image reached it. Cap only
+              * the small ones. */
+-            if (size >= 64u * 1024u * 1024u || failn++ < 12)
++            if (size >= 64u * 1024u * 1024u || failn++ < 12 ||
++                (getenv("AIRMAI_DIAGNOSTIC_IMAGE_MAP") && *getenv("AIRMAI_DIAGNOSTIC_IMAGE_MAP") == '1'))
+                 dprintf( 2, "ml985: preferred base %p+%#lx REFUSED status=%#x "
+                          "image_flags=%#x charact=%#x map_addr=%#llx info_base=%#llx "
+                          "| STAGE=%s err=%d at 0x%llx+0x%llx\n",
+@@ -27053,6 +27107,15 @@ static NTSTATUS virtual_map_image( HANDLE mapping, void **addr_ptr, SIZE_T *size
+     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+ 
+     status = map_image_view( &view, image_info, size, limit_low, limit_high, alloc_type, is_builtin );
++    if (!status && getenv("AIRMAI_DIAGNOSTIC_IMAGE_MAP") &&
++        *getenv("AIRMAI_DIAGNOSTIC_IMAGE_MAP") == '1' && image_info->base != (ULONG_PTR)view->base)
++    {
++        char regions[768];
++        ios_va_regions( (void *)(ULONG_PTR)image_info->base, size, regions, sizeof(regions) );
++        dprintf( 2, "[airmai-image-map] %s preferred=%#llx map_addr=%#llx actual=%p size=%#lx preferred_regions=%s\n",
++                 nt_name ? debugstr_us(nt_name) : "?", (unsigned long long)image_info->base,
++                 (unsigned long long)image_info->map_addr, view->base, (unsigned long)size, regions );
++    }
+     /* ml366: NAME the image whose placement failed. ml365's mmdevapi load
+      * returned c0000017 with zero attributable evidence — the [va-scan]
+      * FAILED line was storm-gated and nothing tied a placement failure to a
+@@ -36844,6 +36907,37 @@ static void ios_query_clip_free( char *base, char **region_start, char **region_
+     if (!ios_query_clip_enabled()) return;
+     if (ios_wow_slot_current()) return;
+ 
++    /* A reserved Wine arena is not necessarily available to generic guest
++     * allocations: map_fixed_area rejects FEX-only and thin-only ranges.
++     * Near allocators (Dobby) try the first address of each free interval.
++     * Advertising the arena as FREE makes that sole attempt fail and hides
++     * the usable interval after it. Split the query at the same boundaries
++     * enforced by allocation. Live views were handled by the caller already. */
++    {
++        struct reserved_area *area;
++        LIST_FOR_EACH_ENTRY( area, &reserved_areas, struct reserved_area, entry )
++        {
++            char *start = area->base, *stop = start + area->size;
++            if (!area->fex_only && !area->thin_only) continue;
++            if (stop <= base) continue;
++            if (start >= end) break;
++            if (start > base)
++            {
++                end = *region_end = start;
++                break;
++            }
++            *fake_reserved = TRUE;
++            if (start > *region_start) *region_start = start;
++            if (stop < *region_end) *region_end = stop;
++            if (log_n < 32)
++            {
++                log_n++;
++                dprintf( 2, "[airmai-query-arena] %p: RESERVE to %p (fex=%u thin=%u)\n",
++                         base, *region_end, area->fex_only, area->thin_only );
++            }
++            return;
++        }
++    }
+     floor = ios_query_map_floor();
+     if (base < floor)
+     {
+diff --git a/build/wine-pe/build-ntdll.sh b/build/wine-pe/build-ntdll.sh
+index b9ce3d5..8c5c98b 100755
+--- a/build/wine-pe/build-ntdll.sh
++++ b/build/wine-pe/build-ntdll.sh
+@@ -12,6 +12,13 @@
+ set -eu
+ R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ TC="$R/toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin"
++# Wine resource grammar requires bison 3; macOS /usr/bin/bison is 2.3.
++for prefix in /opt/homebrew /usr/local; do
++    if [ -x "$prefix/opt/bison/bin/bison" ]; then
++        PATH="$prefix/opt/bison/bin:$PATH"
++        break
++    fi
++done
+ export PATH="$TC:$PATH"
+ B="$R/wine/build-arm64ec"
+ if [ ! -f "$B/config.status" ]; then
+diff --git a/build/wineserver/mach_ios.c b/build/wineserver/mach_ios.c
+index 881c74d..2f05a6a 100644
+--- a/build/wineserver/mach_ios.c
++++ b/build/wineserver/mach_ios.c
+@@ -48,6 +48,11 @@
+ #include <mach/mach_error.h>
+ #include <mach/thread_act.h>
+ #include <mach/mach_vm.h>
++#ifdef WINE_IOS
++#include <libkern/OSCacheControl.h>
++extern int ios_jit_anon_alias_find_cover(void *addr, size_t size, void **rw, void **rx);
++extern void ios_jit_anon_alias_note_write(unsigned long long addr);
++#endif
+ #include <servers/bootstrap.h>
+ 
+ static mach_port_t server_mach_port;
+@@ -1172,6 +1177,27 @@ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t
+ 
+     memcpy( (void *)data, src, size );
+ 
++#ifdef WINE_IOS
++    /* Our pseudo-processes share one task. An anonymous executable guest
++     * allocation can be backed by a debugger-primed RX page and its separate
++     * RW alias. mach_vm_write to RX correctly fails; use only a registered
++     * alias fully covering this request. The handle/opt-in checks above still
++     * apply. Never suspend our own task in the macOS fallback below. */
++    if (process_port == mach_task_self() && process->unix_pid == getpid())
++    {
++        void *rw = NULL, *rx = NULL;
++        if (ios_jit_anon_alias_find_cover((void *)(uintptr_t)ptr, size, &rw, &rx))
++        {
++            ret = mach_vm_write(process_port, (mach_vm_address_t)rw, data, (mach_msg_type_number_t)size);
++            if (ret == KERN_SUCCESS)
++            {
++                ios_jit_anon_alias_note_write(ptr);
++                sys_icache_invalidate(rx, size);
++            }
++            goto out;
++        }
++    }
++#endif
+     ret = mach_vm_write( process_port, (mach_vm_address_t)ptr, data, (mach_msg_type_number_t)size );
+ 
+     /*
+@@ -1182,6 +1208,9 @@ int write_process_memory( struct process *process, client_ptr_t ptr, data_size_t
+ 
+     if (ret == KERN_INVALID_ADDRESS)
+     {
++#ifdef WINE_IOS
++        if (process_port == mach_task_self()) goto out;
++#endif
+         mach_vm_address_t current_address = (mach_vm_address_t)ptr;
+         mach_vm_address_t region_address = current_address;
+         mach_vm_size_t region_size, write_size;
+diff --git a/build/ntdll-unix/airmai_dns_wire.h b/build/ntdll-unix/airmai_dns_wire.h
+new file mode 100644
+index 0000000..a7dae70
+--- /dev/null
++++ b/build/ntdll-unix/airmai_dns_wire.h
+@@ -0,0 +1,51 @@
++#ifndef AIRMAI_DNS_WIRE_H
++#define AIRMAI_DNS_WIRE_H
++
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++
++/* Wire answer for an A lookup whose addresses were returned by iOS's
++ * resolver. Addresses are in network byte order; no DNS server is forwarded
++ * to and no arbitrary response data is accepted here. */
++static size_t airmai_dns_a_answer(const char *name, const uint32_t *addresses, size_t count,
++                                 uint8_t *out, size_t capacity)
++{
++    size_t len = strlen(name);
++    if (len && name[len - 1] == '.') --len;
++    if (!len || len > 253 || !count || count > 8 || capacity < 12 + len + 2 + 4 + 16 * count)
++        return 0;
++    memset(out, 0, 12);
++    out[2] = 0x81; /* response, recursion desired */
++    out[3] = 0x80; /* recursion available */
++    out[5] = 1;
++    out[7] = (uint8_t)count;
++    size_t used = 12;
++    for (size_t start = 0; start < len;) {
++        size_t end = start;
++        while (end < len && name[end] != '.') {
++            unsigned char c = name[end];
++            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++                  (c >= '0' && c <= '9') || c == '-')) return 0;
++            ++end;
++        }
++        if (end == start || end - start > 63 || (end + 1 == len && name[end] == '.'))
++            return 0;
++        out[used++] = (uint8_t)(end - start);
++        memcpy(out + used, name + start, end - start);
++        used += end - start;
++        start = end + 1;
++    }
++    static const uint8_t question[] = {0, 0, 1, 0, 1};
++    static const uint8_t record[] = {0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 15, 0, 4};
++    memcpy(out + used, question, sizeof(question));
++    used += sizeof(question);
++    for (size_t i = 0; i < count; ++i) {
++        memcpy(out + used, record, sizeof(record));
++        memcpy(out + used + sizeof(record), addresses + i, 4);
++        used += 16;
++    }
++    return used;
++}
++
++#endif
+diff --git a/build/ntdll-unix/airmai_write_alias.h b/build/ntdll-unix/airmai_write_alias.h
+new file mode 100644
+index 0000000..ea34325
+--- /dev/null
++++ b/build/ntdll-unix/airmai_write_alias.h
+@@ -0,0 +1,43 @@
++/* Complete a plain data write without making the original read-only view writable. */
++#ifndef AIRMAI_WRITE_ALIAS_H
++#define AIRMAI_WRITE_ALIAS_H
++#include <mach/mach.h>
++#include <mach/mach_vm.h>
++#include <stdint.h>
++#include <string.h>
++
++static kern_return_t airmai_write_readonly_alias(uintptr_t address, const void *value, unsigned size)
++{
++    mach_vm_address_t region = address, alias = 0;
++    mach_vm_size_t region_size = 0, got = 0, page = vm_page_size;
++    vm_region_basic_info_data_64_t info;
++    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
++    mach_port_t object = MACH_PORT_NULL;
++    vm_prot_t current = 0, maximum = 0;
++    kern_return_t status;
++    uint8_t observed[8];
++    uintptr_t base = address & ~((uintptr_t)page - 1), offset = address - base;
++    if (!size || size > sizeof(observed) || size > page - offset) return KERN_INVALID_ARGUMENT;
++    status = mach_vm_region(mach_task_self(), &region, &region_size, VM_REGION_BASIC_INFO_64,
++                            (vm_region_info_t)&info, &count, &object);
++    if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
++    if (status != KERN_SUCCESS) return status;
++    if (region > base || region_size < page || base - region > region_size - page ||
++        info.protection != VM_PROT_READ || !(info.max_protection & VM_PROT_WRITE))
++        return KERN_PROTECTION_FAILURE;
++    status = mach_vm_remap(mach_task_self(), &alias, page, 0, VM_FLAGS_ANYWHERE,
++                           mach_task_self(), base, FALSE, &current, &maximum, VM_INHERIT_NONE);
++    if (status != KERN_SUCCESS) return status;
++    status = mach_vm_protect(mach_task_self(), alias, page, FALSE, VM_PROT_READ | VM_PROT_WRITE);
++    if (status == KERN_SUCCESS)
++        status = mach_vm_write(mach_task_self(), alias + offset, (vm_offset_t)(uintptr_t)value, size);
++    if (status == KERN_SUCCESS)
++    {
++        status = mach_vm_read_overwrite(mach_task_self(), address, size,
++                                       (mach_vm_address_t)(uintptr_t)observed, &got);
++        if (status == KERN_SUCCESS && (got != size || memcmp(observed, value, size))) status = KERN_FAILURE;
++    }
++    mach_vm_deallocate(mach_task_self(), alias, page);
++    return status;
++}
++#endif
+diff --git a/build/ntdll-unix/icmp_unixlib_ios.c b/build/ntdll-unix/icmp_unixlib_ios.c
+new file mode 100644
+index 0000000..bd03042
+--- /dev/null
++++ b/build/ntdll-unix/icmp_unixlib_ios.c
+@@ -0,0 +1,212 @@
++/* Unprivileged IPv4 ICMP for the iOS build, which has no NSI device. */
++#include <arpa/inet.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <netinet/ip_icmp.h>
++#include <poll.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "ntstatus.h"
++#include "windef.h"
++#define USE_WS_PREFIX
++#include "winternl.h"
++
++#include "ipexport.h"
++#include "../../wine/dlls/iphlpapi/icmp_ios.h"
++
++#define ECHO_HEADER_SIZE 8
++#define IPV4_MIN_HEADER 20
++#define IPV4_MAX_HEADER 60
++
++static uint16_t checksum( const uint8_t *bytes, size_t size )
++{
++    uint32_t sum = 0;
++
++    while (size >= 2)
++    {
++        sum += ((uint16_t)bytes[0] << 8) | bytes[1];
++        bytes += 2;
++        size -= 2;
++    }
++    if (size) sum += (uint16_t)bytes[0] << 8;
++    sum = (sum & 0xffff) + (sum >> 16);
++    sum = (sum & 0xffff) + (sum >> 16);
++    return htons( (uint16_t)~sum );
++}
++
++static size_t ipv4_header_size( const uint8_t *packet, size_t size )
++{
++    size_t length;
++
++    if (size < IPV4_MIN_HEADER || packet[0] >> 4 != 4 || packet[9] != IPPROTO_ICMP) return 0;
++    length = (packet[0] & 0x0f) * 4;
++    return length >= IPV4_MIN_HEADER && length <= size ? length : 0;
++}
++
++static uint32_t destination_error( uint8_t code )
++{
++    switch (code)
++    {
++    case ICMP_UNREACH_NET: return IP_DEST_NET_UNREACHABLE;
++    case ICMP_UNREACH_PROTOCOL: return IP_DEST_PROT_UNREACHABLE;
++    case ICMP_UNREACH_PORT: return IP_DEST_PORT_UNREACHABLE;
++    case ICMP_UNREACH_NEEDFRAG: return IP_PACKET_TOO_BIG;
++    default: return IP_DEST_HOST_UNREACHABLE;
++    }
++}
++
++static int decode_reply( struct ios_icmp_echo *echo, const uint8_t *packet, size_t size,
++                         uint32_t responder, uint32_t token )
++{
++    size_t outer = ipv4_header_size( packet, size );
++    const uint8_t *icmp = packet + outer;
++    size_t length = size - outer, inner;
++    uint32_t quoted_dst;
++
++    if (length < ECHO_HEADER_SIZE) return 0;
++    if (icmp[0] == ICMP_ECHOREPLY && icmp[1] == 0)
++    {
++        if (responder != echo->destination || memcmp(icmp + 4, &token, sizeof(token)) ||
++            length != ECHO_HEADER_SIZE + echo->data_size ||
++            memcmp(icmp + ECHO_HEADER_SIZE, echo->data, echo->data_size))
++            return 0;
++        echo->status = IP_SUCCESS;
++    }
++    else if (icmp[0] == ICMP_TIMXCEED || icmp[0] == ICMP_UNREACH)
++    {
++        const uint8_t *quoted = icmp + ECHO_HEADER_SIZE;
++        size_t quoted_size = length - ECHO_HEADER_SIZE;
++
++        inner = ipv4_header_size( quoted, quoted_size );
++        if (!inner || quoted_size - inner < ECHO_HEADER_SIZE || quoted[inner] != ICMP_ECHO ||
++            memcmp(quoted + inner + 4, &token, sizeof(token))) return 0;
++        memcpy( &quoted_dst, quoted + 16, sizeof(quoted_dst) );
++        if (quoted_dst != echo->destination) return 0;
++        echo->status = icmp[0] == ICMP_UNREACH ? destination_error( icmp[1] ) :
++            (icmp[1] == ICMP_TIMXCEED_INTRANS ? IP_TTL_EXPIRED_TRANSIT : IP_TTL_EXPIRED_REASSEM);
++    }
++    else return 0;
++
++    echo->responder = responder;
++    if (outer)
++    {
++        echo->received_ttl = packet[8];
++        echo->received_tos = packet[1];
++    }
++    return 1;
++}
++
++static NTSTATUS ios_icmp_echo( void *args )
++{
++    struct ios_icmp_echo *echo = args;
++    struct sockaddr_in dst = { .sin_len = sizeof(dst), .sin_family = AF_INET };
++    struct sockaddr_in peer;
++    uint8_t *packet;
++    uint64_t start, elapsed;
++    uint32_t token;
++    uint16_t sum;
++    size_t size;
++    socklen_t peer_size;
++    ssize_t received;
++    struct pollfd waiting;
++    int option, wait_ms, ready;
++
++    if (!echo || echo->data_size > IOS_ICMP_MAX_DATA || !echo->destination) return STATUS_INVALID_PARAMETER;
++    dst.sin_addr.s_addr = echo->destination;
++    echo->responder = 0;
++    echo->status = IP_REQ_TIMED_OUT;
++    echo->elapsed_ms = 0;
++    echo->received_ttl = echo->received_tos = 0;
++
++    /* A router can quote more than the original IP header and echo header. */
++    if (!(packet = malloc( UINT16_MAX ))) return STATUS_NO_MEMORY;
++    if ((waiting.fd = socket( AF_INET, SOCK_DGRAM, IPPROTO_ICMP )) == -1)
++    {
++        dprintf( 2, "[airmai-network] gateway ICMP socket errno=%d\n", errno );
++        free( packet );
++        return STATUS_NOT_SUPPORTED;
++    }
++    waiting.events = POLLIN;
++    if (fcntl( waiting.fd, F_SETFL, O_NONBLOCK ) < 0)
++    {
++        close( waiting.fd );
++        free( packet );
++        return STATUS_NOT_SUPPORTED;
++    }
++    if (echo->source)
++    {
++        struct sockaddr_in src = { .sin_len = sizeof(src), .sin_family = AF_INET };
++
++        src.sin_addr.s_addr = echo->source;
++        if (bind( waiting.fd, (struct sockaddr *)&src, sizeof(src) ) < 0)
++        {
++            echo->status = IP_BAD_ROUTE;
++            goto done;
++        }
++    }
++    option = echo->ttl;
++    if (option && setsockopt( waiting.fd, IPPROTO_IP, IP_TTL, &option, sizeof(option) )) goto bad_option;
++    option = echo->tos;
++    if (option && setsockopt( waiting.fd, IPPROTO_IP, IP_TOS, &option, sizeof(option) )) goto bad_option;
++#ifdef IP_DONTFRAG
++    option = 1;
++    if ((echo->flags & IP_FLAG_DF) &&
++        setsockopt( waiting.fd, IPPROTO_IP, IP_DONTFRAG, &option, sizeof(option) )) goto bad_option;
++#else
++    if (echo->flags & IP_FLAG_DF) goto bad_option;
++#endif
++    token = arc4random();
++    size = ECHO_HEADER_SIZE + echo->data_size;
++    memset( packet, 0, ECHO_HEADER_SIZE );
++    packet[0] = ICMP_ECHO;
++    memcpy( packet + 4, &token, sizeof(token) );
++    memcpy( packet + ECHO_HEADER_SIZE, echo->data, echo->data_size );
++    sum = checksum( packet, size );
++    memcpy( packet + 2, &sum, sizeof(sum) );
++
++    start = clock_gettime_nsec_np( CLOCK_MONOTONIC );
++    if (sendto( waiting.fd, packet, size, 0, (struct sockaddr *)&dst, sizeof(dst) ) < 0)
++    {
++        echo->status = errno == EMSGSIZE ? IP_PACKET_TOO_BIG : IP_BAD_ROUTE;
++        dprintf( 2, "[airmai-network] gateway ICMP send errno=%d\n", errno );
++        goto done;
++    }
++    do
++    {
++        elapsed = (clock_gettime_nsec_np( CLOCK_MONOTONIC ) - start) / 1000000;
++        wait_ms = elapsed >= echo->timeout_ms ? 0 :
++            (echo->timeout_ms - elapsed > INT_MAX ? INT_MAX : (int)(echo->timeout_ms - elapsed));
++        ready = poll( &waiting, 1, wait_ms );
++        if (ready < 0 && errno == EINTR) continue;
++        if (ready <= 0 || !(waiting.revents & POLLIN)) break;
++        peer_size = sizeof(peer);
++        received = recvfrom( waiting.fd, packet, UINT16_MAX, 0, (struct sockaddr *)&peer, &peer_size );
++        if (received > 0 && peer_size == sizeof(peer) && peer.sin_family == AF_INET &&
++            decode_reply( echo, packet, received, peer.sin_addr.s_addr, token ))
++        {
++            echo->elapsed_ms = (clock_gettime_nsec_np( CLOCK_MONOTONIC ) - start) / 1000000;
++            break;
++        }
++    } while ((clock_gettime_nsec_np( CLOCK_MONOTONIC ) - start) / 1000000 < echo->timeout_ms);
++    goto done;
++
++bad_option:
++    echo->status = IP_BAD_OPTION;
++done:
++    {
++        static unsigned int reports;
++        if (__atomic_fetch_add( &reports, 1, __ATOMIC_RELAXED ) < 8)
++            dprintf( 2, "[airmai-network] gateway ICMP result=%u\n", echo->status );
++    }
++    close( waiting.fd );
++    free( packet );
++    return STATUS_SUCCESS;
++}
++
++const void *iphlpapi_icmp_unix_call_funcs[] = { (const void *)ios_icmp_echo };

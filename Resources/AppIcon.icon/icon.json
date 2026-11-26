@@ -1,0 +1,248 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.96078,0.97255,1.00000,1.00000",
+          "srgb:0.86275,0.90980,0.98039,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.14118,0.21569,0.31373,1.00000",
+          "srgb:0.06275,0.10980,0.18824,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "tinted",
+      "value": "automatic"
+    }
+  ],
+  "groups": [
+    {
+      "name": "Controller",
+      "layers": [
+        {
+          "name": "Display, touch ring and keys",
+          "image-name": "06-Controller-Controls.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.00000,0.49020,0.85882,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.45490,0.76078,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.98000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enclosure",
+          "image-name": "05-Controller-Outline.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.00000,0.49020,0.85882,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.45490,0.76078,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.98000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Surface",
+          "image-name": "04-Controller-Surface.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.89804,0.95686,1.00000,1.00000",
+                  "srgb:0.72157,0.85882,0.98039,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.14118,0.29020,0.43922,1.00000",
+                  "srgb:0.07451,0.16863,0.28627,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.37000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": false,
+      "blur-material": 0,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.11
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "iPhone Duo (Closed)",
+      "layers": [
+        {
+          "name": "Outer display camera",
+          "image-name": "03-Duo-Camera.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.09020,0.39608,0.66275,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.52157,0.78039,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.89000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Outer frame and fold seam",
+          "image-name": "02-Duo-Frame.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.07843,0.47843,0.78824,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.39216,0.69804,0.96863,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.92000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Outer display surface",
+          "image-name": "01-Duo-Outer-Display.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.82745,0.90588,0.98824,1.00000",
+                  "srgb:0.68627,0.82745,0.95294,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.12549,0.24314,0.37255,1.00000",
+                  "srgb:0.06275,0.12157,0.21176,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.25000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Folded chassis and hinge",
+          "image-name": "07-Duo-Closed-Shell.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.74118,0.86667,0.98824,1.00000",
+                  "srgb:0.41569,0.65490,0.86275,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.14510,0.29020,0.44706,1.00000",
+                  "srgb:0.08627,0.16863,0.28627,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:0.42000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": false,
+      "blur-material": 0,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.08
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

@@ -1,0 +1,748 @@
+diff --git a/dlls/iphlpapi/iphlpapi_main.c b/dlls/iphlpapi/iphlpapi_main.c
+index fe2de41c..ff514004 100644
+--- a/dlls/iphlpapi/iphlpapi_main.c
++++ b/dlls/iphlpapi/iphlpapi_main.c
+@@ -41,6 +41,8 @@
+ 
+ #include "wine/nsi.h"
+ #include "wine/debug.h"
++#include "wine/unixlib.h"
++#include "icmp_ios.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(iphlpapi);
+ 
+@@ -5126,6 +5128,138 @@ static void CALLBACK icmp_iocp_callback( DWORD error, DWORD count, OVERLAPPED *o
+     free( ctx );
+ }
+ 
++struct ios_icmp_job
++{
++    struct icmp_apc_ctxt *completion;
++    ICMP_ECHO_REPLY *reply;
++    struct ios_icmp_echo echo;
++};
++
++static BOOL ios_icmp_available( void )
++{
++    static LONG available = -1;
++
++    if (available == -1)
++    {
++        /* Madeira binds unixlibs statically, including the ICMP backend. */
++        LONG supported = GetEnvironmentVariableW( L"AIRMAI_IOS_ICMP", NULL, 0 ) &&
++                         !__wine_init_unix_call();
++        InterlockedExchange( &available, supported );
++    }
++    return available == 1;
++}
++
++static NTSTATUS ios_icmp_complete( struct ios_icmp_job *job )
++{
++    ICMP_ECHO_REPLY *reply = job->reply;
++    NTSTATUS status = WINE_UNIX_CALL( 0, &job->echo );
++
++    memset( reply, 0, sizeof(*reply) );
++    if (status)
++    {
++        reply->Status = RtlNtStatusToDosError( status );
++        return status;
++    }
++    reply->Status = job->echo.status;
++    /* Report actual ICMP errors (including TTL expiry) as replies for traceroute.
++     * A timeout, routing error, or socket error never counts as a reply. */
++    if (job->echo.responder)
++    {
++        reply->Reserved = 1;
++        reply->Address = job->echo.responder;
++        reply->RoundTripTime = job->echo.elapsed_ms;
++        reply->Options.Ttl = job->echo.received_ttl;
++        reply->Options.Tos = job->echo.received_tos;
++        if (job->echo.status == IP_SUCCESS)
++        {
++            reply->Data = reply + 1;
++            reply->DataSize = job->echo.data_size;
++            memcpy( reply->Data, job->echo.data, reply->DataSize );
++        }
++    }
++    return STATUS_SUCCESS;
++}
++
++static DWORD WINAPI ios_icmp_worker( void *arg )
++{
++    struct ios_icmp_job *job = arg;
++    struct icmp_apc_ctxt *ctx = job->completion;
++
++    ctx->iosb.Status = ios_icmp_complete( job );
++    ctx->iosb.Information = sizeof(*job->reply) + job->reply->DataSize;
++    free( job );
++    if (ctx->event)
++    {
++        SetEvent( ctx->event );
++        CloseHandle( ctx->event );
++        free( ctx );
++    }
++    else
++        icmp_iocp_callback( 0, 0, (OVERLAPPED *)ctx );
++    return 0;
++}
++
++static DWORD ios_icmp_send( HANDLE event, PIO_APC_ROUTINE apc_routine, void *apc_ctxt,
++                            IPAddr src, IPAddr dst, const void *request, WORD request_size,
++                            const IP_OPTION_INFORMATION *opts, void *reply, DWORD reply_size, DWORD timeout )
++{
++    struct ios_icmp_job *job;
++    struct icmp_apc_ctxt *ctx = NULL;
++    NTSTATUS status;
++    DWORD error = ERROR_NOT_ENOUGH_MEMORY;
++
++    if (!dst || !reply || (request_size && !request) || request_size > IOS_ICMP_MAX_DATA)
++        return ERROR_INVALID_PARAMETER;
++    if (reply_size < sizeof(ICMP_ECHO_REPLY) + request_size) return IP_BUF_TOO_SMALL;
++    if (opts && (opts->OptionsSize || (opts->Flags & ~IP_FLAG_DF))) return IP_BAD_OPTION;
++    if (!(job = calloc( 1, sizeof(*job) + request_size ))) return error;
++    job->reply = reply;
++    job->echo.source = src;
++    job->echo.destination = dst;
++    job->echo.timeout_ms = timeout;
++    job->echo.data_size = request_size;
++    if (opts)
++    {
++        job->echo.ttl = opts->Ttl;
++        job->echo.tos = opts->Tos;
++        job->echo.flags = opts->Flags;
++    }
++    if (request_size) memcpy( job->echo.data, request, request_size );
++    if (!event && !apc_routine)
++    {
++        status = ios_icmp_complete( job );
++        free( job );
++        return RtlNtStatusToDosError( status );
++    }
++
++    if (!(ctx = calloc( 1, sizeof(*ctx) ))) goto failed;
++    job->completion = ctx;
++    ctx->apc_routine = apc_routine;
++    ctx->apc_ctxt = apc_ctxt;
++    if (event)
++    {
++        if (!DuplicateHandle( GetCurrentProcess(), event, GetCurrentProcess(), &ctx->event,
++                              0, FALSE, DUPLICATE_SAME_ACCESS ) || !ResetEvent( ctx->event ))
++            goto last_error;
++    }
++    else if (!DuplicateHandle( GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(),
++                              &ctx->thread, 0, FALSE, DUPLICATE_SAME_ACCESS ))
++        goto last_error;
++    if (QueueUserWorkItem( ios_icmp_worker, job, WT_EXECUTELONGFUNCTION )) return ERROR_IO_PENDING;
++
++last_error:
++    error = GetLastError();
++failed:
++    if (ctx)
++    {
++        if (ctx->event) CloseHandle( ctx->event );
++        if (ctx->thread) CloseHandle( ctx->thread );
++        free( ctx );
++    }
++    free( job );
++    return error;
++}
++
+ /***********************************************************************
+  *    IcmpCloseHandle (IPHLPAPI.@)
+  */
+@@ -5138,7 +5272,7 @@ BOOL WINAPI IcmpCloseHandle( HANDLE handle )
+ 
+     data = (struct icmp_handle_data *)handle;
+ 
+-    CloseHandle( data->nsi_device );
++    if (data->nsi_device != INVALID_HANDLE_VALUE) CloseHandle( data->nsi_device );
+     HeapFree( GetProcessHeap(), 0, data );
+     return TRUE;
+ }
+@@ -5160,7 +5294,11 @@ HANDLE WINAPI IcmpCreateFile( void )
+                                     FILE_FLAG_OVERLAPPED, NULL );
+     if (data->nsi_device == INVALID_HANDLE_VALUE)
+     {
++        DWORD error = GetLastError();
++
++        if (error == ERROR_FILE_NOT_FOUND && ios_icmp_available()) return (HANDLE)data;
+         HeapFree( GetProcessHeap(), 0, data );
++        SetLastError( error );
+         return INVALID_HANDLE_VALUE;
+     }
+     if (!BindIoCompletionCallback( data->nsi_device, icmp_iocp_callback, 0 ))
+@@ -5221,7 +5359,8 @@ static NTSTATUS icmp_send_echo( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc
+     HANDLE request_event = NULL;
+     NTSTATUS status;
+ 
+-    if (handle == INVALID_HANDLE_VALUE || !reply) return STATUS_INVALID_PARAMETER;
++    if (!handle || handle == INVALID_HANDLE_VALUE || !reply) return STATUS_INVALID_PARAMETER;
++    if (data->nsi_device == INVALID_HANDLE_VALUE) return STATUS_NOT_SUPPORTED;
+ 
+     opt_size = opts ? (opts->OptionsSize + 3) & ~3 : 0;
+     in_size = FIELD_OFFSET(struct nsiproxy_icmp_echo, data[opt_size + request_size]);
+@@ -5305,6 +5444,16 @@ DWORD WINAPI IcmpSendEcho2Ex( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc_r
+     TRACE( "(%p %p %p %p %#lx %#lx %p %u %p %p %lu %lu).\n", handle, event, apc_routine, apc_ctxt, src, dst,
+            request, request_size, opts, reply, reply_size, timeout );
+ 
++    if (handle && handle != INVALID_HANDLE_VALUE &&
++        ((struct icmp_handle_data *)handle)->nsi_device == INVALID_HANDLE_VALUE)
++    {
++        DWORD error = ios_icmp_send( event, apc_routine, apc_ctxt, src, dst, request, request_size,
++                                     opts, reply, reply_size, timeout );
++        if (!error) return IcmpParseReplies( reply, reply_size );
++        SetLastError( error );
++        return 0;
++    }
++
+     memset( &src_addr, 0, sizeof(src_addr) );
+     src_addr.Ipv4.sin_family = AF_INET;
+     src_addr.Ipv4.sin_addr.s_addr = src;
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+index f9f412be..12446ec8 100644
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -3937,6 +3937,23 @@ static BOOL madeira_force_builtin_dll( const WCHAR *name )
+     static int native_ucrt = -1;
+     unsigned int i;
+ 
++    /* Diagnostic isolation only: bypass an app-local MelonLoader bootstrap
++     * without renaming or modifying the user's version.dll. The iOS Unix
++     * loader does not implement builtin replacement, so version=b alone
++     * cannot perform this experiment. Keep the normal game path unchanged. */
++    if (!wcsicmp( name, L"version.dll" ) || !wcsicmp( name, L"version" ))
++    {
++        UNICODE_STRING nm, val;
++        WCHAR buf[8];
++        RtlInitUnicodeString( &nm, L"AIRMAI_DIAGNOSTIC_BUILTIN_VERSION" );
++        val.Buffer = buf; val.Length = 0; val.MaximumLength = sizeof(buf);
++        if (!RtlQueryEnvironmentVariable_U( NULL, &nm, &val ) && val.Length && buf[0] == '1')
++        {
++            WARN( "Airmai diagnostic: forcing builtin version.dll\n" );
++            return TRUE;
++        }
++    }
++
+     /* The system UCRT is ARM64EC; an app-local x64 copy cannot serve its imports. */
+     if (!wcsicmp( name, L"ucrtbase.dll" ) || !wcsicmp( name, L"ucrtbase" ) ||
+         !wcsnicmp( name, L"api-ms-win-crt-", 15 ))
+@@ -5684,6 +5701,76 @@ static void ios_sectest(void)
+  * Attach to all the loaded dlls.
+  * If this is the first time, perform the full process initialization.
+  */
++#ifdef __arm64ec__
++/* Pseudo-processes share a Mach task but map Windows system DLLs at different
++ * addresses. CreateRemoteThread(LoadLibraryA, ...) commonly passes the caller's
++ * kernel32 address, which Windows normally shares across processes. Resolve
++ * it AFTER the target has loaded its own DLLs, so loader notifications reach
++ * the target's emulator. Only identical builtin system images qualify. */
++static void madeira_rebase_system_thread_entry_checked( void **entry )
++{
++    static const char signature[] = "Wine builtin DLL";
++    MEMORY_BASIC_INFORMATION info;
++    IMAGE_NT_HEADERS *source_nt, *target_nt;
++    IMAGE_EXPORT_DIRECTORY *exports;
++    IMAGE_SECTION_HEADER *section;
++    LDR_DATA_TABLE_ENTRY *current;
++    WINE_MODREF *target;
++    const char *name;
++    const WCHAR *target_name;
++    char *source;
++    ULONG size;
++    ULONG_PTR rva;
++    unsigned int i;
++
++    if (!entry || !*entry || !LdrFindEntryForAddress( *entry, &current )) return;
++    if (NtQueryVirtualMemory( GetCurrentProcess(), *entry, MemoryBasicInformation,
++                              &info, sizeof(info), NULL )) return;
++    source = info.AllocationBase;
++    if (!source) return;
++    source_nt = RtlImageNtHeader( (HMODULE)source );
++    if (!source_nt || (char *)source_nt - (source + sizeof(IMAGE_DOS_HEADER)) < sizeof(signature) ||
++        memcmp( source + sizeof(IMAGE_DOS_HEADER), signature, sizeof(signature) )) return;
++    rva = (char *)*entry - source;
++    if (rva >= source_nt->OptionalHeader.SizeOfImage) return;
++    exports = RtlImageDirectoryEntryToData( (HMODULE)source, TRUE, IMAGE_DIRECTORY_ENTRY_EXPORT, &size );
++    if (!exports || exports->Name >= source_nt->OptionalHeader.SizeOfImage) return;
++    name = source + exports->Name;
++    if (!strcmp( name, "kernel32.dll" )) target_name = L"kernel32.dll";
++    else if (!strcmp( name, "kernelbase.dll" )) target_name = L"kernelbase.dll";
++    else if (!strcmp( name, "ntdll.dll" )) target_name = L"ntdll.dll";
++    else return;
++    target = find_basename_module( target_name );
++    if (!target || !(target->ldr.Flags & LDR_WINE_INTERNAL) || target->ldr.DllBase == source) return;
++    target_nt = RtlImageNtHeader( target->ldr.DllBase );
++    if (!target_nt || target_nt->FileHeader.Machine != source_nt->FileHeader.Machine ||
++        target_nt->FileHeader.TimeDateStamp != source_nt->FileHeader.TimeDateStamp ||
++        target_nt->OptionalHeader.SizeOfImage != source_nt->OptionalHeader.SizeOfImage) return;
++    section = IMAGE_FIRST_SECTION( source_nt );
++    for (i = 0; i < source_nt->FileHeader.NumberOfSections; i++, section++)
++        if (rva >= section->VirtualAddress && rva - section->VirtualAddress < section->Misc.VirtualSize &&
++            (section->Characteristics & IMAGE_SCN_MEM_EXECUTE)) break;
++    if (i == source_nt->FileHeader.NumberOfSections) return;
++    ERR( "[remote-entry] %s+%Ix %p -> %p peb=%p\n", name, rva, *entry,
++         (char *)target->ldr.DllBase + rva, NtCurrentTeb()->Peb );
++    *entry = (char *)target->ldr.DllBase + rva;
++}
++
++static void madeira_rebase_system_thread_entry( void **entry )
++{
++    __TRY
++    {
++        madeira_rebase_system_thread_entry_checked( entry );
++    }
++    __EXCEPT_ALL
++    {
++        WARN( "could not inspect remote system thread entry %p\n", *entry );
++    }
++    __ENDTRY
++}
++
++#endif
++
+ void loader_init( CONTEXT *context, void **entry )
+ {
+     static int attach_done;
+@@ -5861,6 +5948,9 @@ void loader_init( CONTEXT *context, void **entry )
+ 
+         if (NtCurrentTeb()->SkipThreadAttach)
+         {
++#ifdef __arm64ec__
++            madeira_rebase_system_thread_entry( entry );
++#endif
+             RtlLeaveCriticalSection( &loader_section );
+             return;
+         }
+@@ -5918,6 +6008,9 @@ void loader_init( CONTEXT *context, void **entry )
+         if (wm->ldr.TlsIndex == -1) call_tls_callbacks( wm->ldr.DllBase, DLL_THREAD_ATTACH );
+     }
+ 
++#ifdef __arm64ec__
++    madeira_rebase_system_thread_entry( entry );
++#endif
+     RtlLeaveCriticalSection( &loader_section );
+ }
+ 
+diff --git a/dlls/ntdll/signal_arm64ec.c b/dlls/ntdll/signal_arm64ec.c
+index 9ed09f7e..51db0227 100644
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -1804,12 +1804,56 @@ NTSTATUS SYSCALL_API NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_
+     return status;
+ }
+ 
++/* A suspended x64 thread must expose the exported x64 startup thunk to x64
++ * callers. The Unix initializer saves the native ARM64EC implementation.
++ * Translate only that exact, known entry, in both directions; never invent a
++ * guest context for an arbitrary native/JIT PC. */
++static void madeira_convert_startup_pc( ARM64EC_NT_CONTEXT *context, BOOL to_x64 )
++{
++    UNICODE_STRING name = RTL_CONSTANT_STRING( L"ntdll.dll" );
++    ANSI_STRING symbol = RTL_CONSTANT_STRING( "RtlUserThreadStart" );
++    HMODULE module;
++    void *exported, *native = NULL;
++    const IMAGE_ARM64EC_METADATA *metadata;
++    const IMAGE_ARM64EC_REDIRECTION_ENTRY *map;
++    IMAGE_NT_HEADERS *nt;
++    ULONG_PTR rva;
++    ULONG i;
++
++    if (!(context->ContextFlags & (CONTEXT_CONTROL & ~CONTEXT_AMD64))) return;
++    if (LdrGetDllHandle( NULL, 0, &name, &module ) ||
++        LdrGetProcedureAddress( module, &symbol, 0, &exported )) return;
++    /* arm64ec_redirect_ptr also translates into the executable pool. Thread
++     * contexts contain the original PE VA, so use the metadata's PE RVA here. */
++    metadata = arm64ec_get_module_metadata( module );
++    nt = RtlImageNtHeader( module );
++    if (!metadata || !nt || metadata->RedirectionMetadata > nt->OptionalHeader.SizeOfImage ||
++        metadata->RedirectionMetadataCount > (nt->OptionalHeader.SizeOfImage - metadata->RedirectionMetadata) / sizeof(*map)) return;
++    map = get_rva( module, metadata->RedirectionMetadata );
++    rva = (ULONG_PTR)exported - (ULONG_PTR)module;
++    for (i = 0; i < metadata->RedirectionMetadataCount; i++)
++        if (map[i].Source == rva && map[i].Destination < nt->OptionalHeader.SizeOfImage)
++        {
++            native = get_rva( module, map[i].Destination );
++            break;
++        }
++    if (!native || native == exported) return;
++    if (context->Pc != (ULONG_PTR)(to_x64 ? native : exported)) return;
++    context->Pc = (ULONG_PTR)(to_x64 ? exported : native);
++    ERR( "[startup-context] %s pc=%p entry=%p\n", to_x64 ? "get-x64" : "set-native",
++         (void *)context->Pc, (void *)context->X0 );
++}
++
+ NTSTATUS SYSCALL_API NtGetContextThread( HANDLE handle, CONTEXT *context )
+ {
+     ARM64_NT_CONTEXT arm_ctx = { .ContextFlags = ctx_flags_x64_to_arm( context->ContextFlags ) };
+     NTSTATUS status = syscall_NtGetContextThread( handle, &arm_ctx );
+ 
+-    if (!status) context_arm_to_x64( (ARM64EC_NT_CONTEXT *)context, &arm_ctx );
++    if (!status)
++    {
++        context_arm_to_x64( (ARM64EC_NT_CONTEXT *)context, &arm_ctx );
++        madeira_convert_startup_pc( (ARM64EC_NT_CONTEXT *)context, TRUE );
++    }
+ 
+     /* ml715: WHAT THE CALLER ACTUALLY RECEIVES.
+      *
+@@ -2294,8 +2338,10 @@ NTSTATUS SYSCALL_API NtReadFile( HANDLE handle, HANDLE event, PIO_APC_ROUTINE ap
+ NTSTATUS SYSCALL_API NtSetContextThread( HANDLE handle, const CONTEXT *context )
+ {
+     ARM64_NT_CONTEXT arm_ctx;
++    ARM64EC_NT_CONTEXT ec_ctx = *(const ARM64EC_NT_CONTEXT *)context;
+ 
+-    context_x64_to_arm( &arm_ctx, (ARM64EC_NT_CONTEXT *)context );
++    madeira_convert_startup_pc( &ec_ctx, FALSE );
++    context_x64_to_arm( &arm_ctx, &ec_ctx );
+     return syscall_NtSetContextThread( handle, &arm_ctx );
+ }
+ 
+diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
+index 3a191cb1..f6a26176 100644
+--- a/dlls/winhttp/request.c
++++ b/dlls/winhttp/request.c
+@@ -21,6 +21,7 @@
+ 
+ #include <assert.h>
+ #include <stdarg.h>
++#include <stdio.h>
+ #include <wchar.h>
+ 
+ #define COBJMACROS
+@@ -1560,6 +1561,47 @@ static DWORD ensure_cred_handle( struct request *request )
+     return ERROR_SUCCESS;
+ }
+ 
++/* For AirmaiDX mobile Chime only. Never record a URL, header, body,
++ * account identifier, or the address returned by DNS. */
++static void record_chime_transport( const struct request *request, const char *stage, DWORD status )
++{
++    const WCHAR *host = request->connect->hostname;
++    const char *route;
++    DWORD saved_error, written;
++    HANDLE file;
++    char line[96];
++    int len;
++
++    if (!host) return;
++    if (!wcsicmp( host, L"ai.sys-allnet.cn" )) route = "allnet";
++    else if (!wcsicmp( host, L"ai.sys-all.cn" )) route = "all";
++    else return;
++
++    if (!strcmp( stage, "http" ) && request->path)
++    {
++        if (!wcscmp( request->path, L"/qrcode/api/alive_check" )) stage = "http-qr-check";
++        else if (!wcscmp( request->path, L"/wc_aime/api/alive_check" )) stage = "http-account-check";
++        else if (!wcscmp( request->path, L"/wc_aime/api/get_data" )) stage = "http-login";
++    }
++
++    saved_error = GetLastError();
++    if (GetFileAttributesW( L"C:\\AirmaiMobile\\qr-bridge" ) != INVALID_FILE_ATTRIBUTES)
++    {
++        len = snprintf( line, sizeof(line), "%s %s %lu\n", route, stage, status );
++        if (len > 0 && len < sizeof(line))
++        {
++            file = CreateFileW( L"C:\\AirmaiMobile\\chime-transport.log", FILE_APPEND_DATA,
++                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
++            if (file != INVALID_HANDLE_VALUE)
++            {
++                WriteFile( file, line, len, &written, NULL );
++                CloseHandle( file );
++            }
++        }
++    }
++    SetLastError( saved_error );
++}
++
+ static DWORD open_connection( struct request *request )
+ {
+     BOOL is_secure = request->hdr.flags & WINHTTP_FLAG_SECURE;
+@@ -1641,6 +1683,7 @@ static DWORD open_connection( struct request *request )
+ 
+         if ((ret = netconn_resolve( host->hostname, port, 0, &connect->sockaddr, request->resolve_timeout )))
+         {
++            record_chime_transport( request, "dns", ret );
+             release_host( host );
+             return ret;
+         }
+@@ -1670,6 +1713,7 @@ static DWORD open_connection( struct request *request )
+ 
+         if ((ret = netconn_create( host, &connect->sockaddr, request->connect_timeout, &netconn )))
+         {
++            record_chime_transport( request, "tcp", ret );
+             free( addressW );
+             release_host( host );
+             return ret;
+@@ -1685,6 +1729,7 @@ static DWORD open_connection( struct request *request )
+             {
+                 if ((ret = secure_proxy_connect( request )))
+                 {
++                    record_chime_transport( request, "proxy", ret );
+                     request->netconn = NULL;
+                     free( addressW );
+                     netconn_release( netconn );
+@@ -1699,6 +1744,7 @@ static DWORD open_connection( struct request *request )
+                 (ret = netconn_secure_connect( netconn, connect->hostname, request->security_flags,
+                                                &request->cred_handle, request->check_revocation )))
+             {
++                record_chime_transport( request, "tls", ret );
+                 request->netconn = NULL;
+                 free( addressW );
+                 netconn_release( netconn );
+@@ -2993,12 +3039,17 @@ static DWORD receive_response( struct request *request )
+ 
+     send_callback( &request->hdr, WINHTTP_CALLBACK_STATUS_RESPONSE_RECEIVED,
+                    &request->read_reply_len, sizeof(request->read_reply_len) );
+-    if ((ret = request->read_reply_status)) goto done;
++    if ((ret = request->read_reply_status))
++    {
++        record_chime_transport( request, "response", ret );
++        goto done;
++    }
+ 
+     size = sizeof(DWORD);
+     query = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
+     if ((ret = query_headers( request, query, NULL, &status, &size, NULL ))) goto done;
+ 
++    record_chime_transport( request, "http", status );
+     set_content_length( request, status );
+ 
+     if (!(request->hdr.disable_flags & WINHTTP_DISABLE_COOKIES)) record_cookies( request );
+diff --git a/dlls/winhttp/session.c b/dlls/winhttp/session.c
+index 057bded0..eab69ea0 100644
+--- a/dlls/winhttp/session.c
++++ b/dlls/winhttp/session.c
+@@ -1328,6 +1328,9 @@ HINTERNET WINAPI WinHttpOpenRequest( HINTERNET hconnect, const WCHAR *verb, cons
+     if (!(request->path = get_request_path( object ))) goto end;
+ 
+     if (!version || !version[0]) version = L"HTTP/1.1";
++    /* Chime passes the bare version number. The HTTP request line still
++     * requires the HTTP/ prefix; otherwise servers reject it with 400. */
++    else if (!wcscmp( version, L"1.1" )) version = L"HTTP/1.1";
+     if (!(request->version = wcsdup( version ))) goto end;
+     if (!(add_accept_types_header( request, types ))) goto end;
+ 
+diff --git a/dlls/ws2_32/socket.c b/dlls/ws2_32/socket.c
+index f5580cab..4f5e1975 100644
+--- a/dlls/ws2_32/socket.c
++++ b/dlls/ws2_32/socket.c
+@@ -1340,6 +1340,8 @@ int WINAPI bind( SOCKET s, const struct sockaddr *addr, int len )
+ }
+ 
+ 
++static void *volatile airmai_auth_trace_socket;
++
+ /***********************************************************************
+  *      closesocket   (ws2_32.3)
+  */
+@@ -1359,11 +1361,70 @@ int WINAPI closesocket( SOCKET s )
+         return -1;
+     }
+ 
++    InterlockedCompareExchangePointer( &airmai_auth_trace_socket, NULL, (void *)s );
+     CloseHandle( (HANDLE)s );
+     return 0;
+ }
+ 
+ 
++/* Scope the workaround to the configured MuNET HTTP peers of AMDaemon. */
++static BOOL airmai_auth_process( void )
++{
++    static LONG enabled = -1;
++
++    if (enabled == -1)
++    {
++        WCHAR file[MAX_PATH], *name;
++        DWORD len = GetModuleFileNameW( NULL, file, ARRAY_SIZE(file) );
++
++        name = len && len < ARRAY_SIZE(file) ? wcsrchr( file, '\\' ) : NULL;
++        InterlockedExchange( &enabled,
++                             name && !wcsicmp( name + 1, L"amdaemon.exe" ) &&
++                             GetEnvironmentVariableA( "AIRMAI_AUTH_ENDPOINTS", NULL, 0 ) );
++    }
++    return enabled == 1;
++}
++
++static BOOL airmai_auth_peer( const struct sockaddr *address, int len, USHORT *relay_port )
++{
++    const struct sockaddr_in *peer = (const struct sockaddr_in *)address;
++    char list[256], *cursor, *end, *port_start;
++    DWORD size;
++    unsigned long ip, port;
++    USHORT peer_port;
++
++    if (!address || len < (int)sizeof(*peer) || peer->sin_family != AF_INET) return FALSE;
++    peer_port = ntohs( peer->sin_port );
++    size = GetEnvironmentVariableA( "AIRMAI_AUTH_ENDPOINTS", list, sizeof(list) );
++    if (!size || size >= sizeof(list)) return FALSE;
++    for (cursor = list; *cursor; cursor = end + 1)
++    {
++        ip = strtoul( cursor, &end, 16 );
++        if (end - cursor != 8 || *end != ':') break;
++        port_start = end + 1;
++        port = strtoul( port_start, &end, 10 );
++        if (end - port_start != 5 || *end != ',' || port > 0xffff) break;
++        if (relay_port)
++        {
++            if (peer_port != 80 || ip != peer->sin_addr.s_addr) continue;
++            *relay_port = (USHORT)port;
++            return TRUE;
++        }
++        if (port && peer_port == port && peer->sin_addr.s_addr == htonl( INADDR_LOOPBACK ))
++            return TRUE;
++    }
++    return FALSE;
++}
++
++static BOOL airmai_auth_relay_socket( SOCKET socket )
++{
++    struct sockaddr_in peer;
++    int size = sizeof(peer);
++
++    return !getpeername( socket, (struct sockaddr *)&peer, &size ) &&
++           airmai_auth_peer( (struct sockaddr *)&peer, size, NULL );
++}
++
+ /***********************************************************************
+  *      connect   (ws2_32.4)
+  */
+@@ -1373,6 +1434,9 @@ int WINAPI connect( SOCKET s, const struct sockaddr *addr, int len )
+     IO_STATUS_BLOCK io;
+     HANDLE sync_event;
+     NTSTATUS status;
++    BOOL auth;
++    USHORT relay_port = 0;
++    struct sockaddr_in loopback;
+ 
+     TRACE( "socket %#Ix, addr %s, len %d\n", s, debugstr_sockaddr(addr), len );
+ 
+@@ -1383,6 +1447,21 @@ int WINAPI connect( SOCKET s, const struct sockaddr *addr, int len )
+         SetLastError( ERROR_NOT_ENOUGH_MEMORY );
+         return -1;
+     }
++    {
++        DWORD error = GetLastError();
++        auth = airmai_auth_process() && airmai_auth_peer( addr, len, &relay_port );
++        SetLastError( error );
++    }
++    if (auth) InterlockedExchangePointer( &airmai_auth_trace_socket, (void *)s );
++    if (auth && relay_port)
++    {
++        memset( &loopback, 0, sizeof(loopback) );
++        loopback.sin_family = AF_INET;
++        loopback.sin_addr.s_addr = htonl( INADDR_LOOPBACK );
++        loopback.sin_port = htons( relay_port );
++        addr = (const struct sockaddr *)&loopback;
++        len = sizeof(loopback);
++    }
+     params->addr_len = len;
+     params->synchronous = TRUE;
+     memcpy( params + 1, addr, len );
+@@ -1395,6 +1474,15 @@ int WINAPI connect( SOCKET s, const struct sockaddr *addr, int len )
+         if (wait_event_alertable( sync_event ) == WAIT_FAILED) return -1;
+         status = io.Status;
+     }
++    {
++        DWORD error = GetLastError();
++        static LONG reported;
++
++        if (reported < 8 && auth &&
++            InterlockedIncrement( &reported ) <= 8)
++            ERR( "[airmai-network] MuNET HTTP connect via %s status=%#lx.\n", relay_port ? "relay" : "direct", status );
++        SetLastError( error );
++    }
+     if (status)
+     {
+         /* NtStatusToWSAError() has no mapping for WSAEALREADY */
+@@ -2885,14 +2973,23 @@ int WINAPI recv( SOCKET s, char *buf, int len, int flags )
+ {
+     DWORD n, dwFlags = flags;
+     WSABUF wsabuf;
++    int result;
+ 
+     wsabuf.len = len;
+     wsabuf.buf = buf;
+ 
+-    if ( WS2_recv_base(s, &wsabuf, 1, &n, &dwFlags, NULL, NULL, NULL, NULL, NULL) == SOCKET_ERROR )
+-        return SOCKET_ERROR;
+-    else
+-        return n;
++    result = WS2_recv_base( s, &wsabuf, 1, &n, &dwFlags, NULL, NULL, NULL, NULL, NULL );
++    if ((void *)s == airmai_auth_trace_socket)
++    {
++        static LONG traces;
++        DWORD error = GetLastError();
++
++        if (traces < 16 && InterlockedIncrement( &traces ) <= 16)
++            ERR( "[airmai-network] MuNET HTTP recv bytes=%d flags=%#x error=%lu.\n",
++                 result == SOCKET_ERROR ? result : (int)n, flags, error );
++        SetLastError( error );
++    }
++    return result == SOCKET_ERROR ? result : n;
+ }
+ 
+ /***********************************************************************
+@@ -3071,6 +3168,41 @@ int WINAPI select( int count, fd_set *read_ptr, fd_set *write_ptr,
+         }
+     }
+ 
++    if (ret_count > 0 && airmai_auth_trace_socket)
++    {
++        static LONG traces;
++        SOCKET auth = (SOCKET)airmai_auth_trace_socket;
++        BOOL read = read_ptr && __WSAFDIsSet( auth, read_ptr );
++        BOOL write = write_ptr && __WSAFDIsSet( auth, write_ptr );
++        BOOL except = except_ptr && __WSAFDIsSet( auth, except_ptr );
++
++        if (traces < 24 && (read || write || except) && InterlockedIncrement( &traces ) <= 24)
++            ERR( "[airmai-network] MuNET HTTP ready read=%d write=%d except=%d.\n", read, write, except );
++    }
++
++    /* The in-process HTTP relay only forwards the TCP byte stream and never
++     * sends urgent data. On that established loopback socket, a readable FIN
++     * remains readable. Do not issue a blocking MSG_OOB receive at EOF. */
++    if (!status && read_ptr && except_ptr && read_ptr != except_ptr && except_ptr != write_ptr &&
++        read_ptr->fd_count && except_ptr->fd_count && airmai_auth_process())
++    {
++        for (i = 0; i < except_ptr->fd_count;)
++        {
++            SOCKET sock = except_ptr->fd_array[i];
++            char byte;
++
++            if (__WSAFDIsSet( sock, read_ptr ) && airmai_auth_relay_socket( sock ) &&
++                recv( sock, &byte, 1, MSG_PEEK ) == 0)
++            {
++                memmove( &except_ptr->fd_array[i], &except_ptr->fd_array[i + 1],
++                         (--except_ptr->fd_count - i) * sizeof(SOCKET) );
++                ret_count--;
++                ERR( "[airmai-network] MuNET HTTP graceful EOF left readable.\n" );
++            }
++            else i++;
++        }
++    }
++
+     free( read_input );
+     free( params );
+ 
+diff --git a/dlls/iphlpapi/icmp_ios.h b/dlls/iphlpapi/icmp_ios.h
+new file mode 100644
+index 00000000..0b702974
+--- /dev/null
++++ b/dlls/iphlpapi/icmp_ios.h
+@@ -0,0 +1,16 @@
++/* Fixed-width ABI used by the iOS IPHLPAPI unix call. */
++#ifndef AIRMAI_ICMP_IOS_H
++#define AIRMAI_ICMP_IOS_H
++#include <stdint.h>
++
++#define IOS_ICMP_MAX_DATA 65507
++
++struct ios_icmp_echo
++{
++    uint32_t source, destination, timeout_ms;
++    uint32_t responder, status, elapsed_ms;
++    uint16_t data_size;
++    uint8_t ttl, tos, flags, received_ttl, received_tos;
++    uint8_t data[];
++};
++#endif

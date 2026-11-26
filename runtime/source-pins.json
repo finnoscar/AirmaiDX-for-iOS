@@ -1,0 +1,34 @@
+[
+  {
+    "project": "madeira",
+    "repository": "https://github.com/willfaust/Madeira.git",
+    "path": "",
+    "commit": "5fda6a0e9543e5de1df010aff35748ab913fd0d9",
+    "patch": "runtime/patches/madeira.patch",
+    "source_files_changed": 20
+  },
+  {
+    "project": "wine",
+    "repository": "https://github.com/willfaust/wine.git",
+    "path": "wine",
+    "commit": "80c859a76e1073bd41095b1b0abc43135efdd475",
+    "patch": "runtime/patches/wine.patch",
+    "source_files_changed": 7
+  },
+  {
+    "project": "fex",
+    "repository": "https://github.com/willfaust/FEX.git",
+    "path": "FEX",
+    "commit": "1dc6ed4932bd231df1c53dd7b8043ffdee0ac34a",
+    "patch": null,
+    "source_files_changed": 0
+  },
+  {
+    "project": "dxmt",
+    "repository": "https://github.com/willfaust/dxmt.git",
+    "path": "dxmt",
+    "commit": "1f617cd5bbe7a71bc0ad9083589cb44c747cdc9b",
+    "patch": "runtime/patches/dxmt.patch",
+    "source_files_changed": 5
+  }
+]

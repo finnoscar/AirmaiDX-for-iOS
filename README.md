@@ -57,6 +57,8 @@ AirmaiDX includes the compatibility environment. Game files, songs, accounts, se
 
 Open **More → Help & Diagnostics → Export Diagnostic Logs** on iPhone, or use the sidebar on iPad. Export the JSON immediately after a failure. When reporting an issue, include the device, OS version, AirmaiDX build, installation version, and the last step you saw. Keep pairing files, account details, and service credentials out of public reports.
 
-## Source and notices
+## Development and license
 
-AirmaiDX is an independent project. The iOS runtime is intended for distribution under GPL-3.0-or-later. Bundled components retain their own licenses and carry notices in the app. Published binary releases are accompanied by their corresponding source and notices.
+See the [build guide](docs/BUILDING.md) and [runtime source references](docs/RUNTIME-SOURCES.md) for the source used by Build 17, including the upstream revisions and local changes.
+
+AirmaiDX for iOS is an independent project released under [GPL-3.0-or-later](LICENSE). Bundled components retain their own licenses. See the [third-party notices](LICENSE-NOTICE.md).

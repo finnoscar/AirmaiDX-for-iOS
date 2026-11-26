@@ -1,0 +1,75 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用设备摄像头扫描国服游戏登录二维码。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the device camera to scan a game sign-in QR code."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末のカメラでゲームのログイン用QRコードを読み取ります。"
+          }
+        }
+      }
+    },
+    "NFCReaderUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取用户主动扫描的实体卡，交给本机运行的 HDD。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read a card you choose to scan and pass it to the HDD running on this device."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "かざしたカードを読み取り、この端末で動作する HDD に渡します。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许 AirmaiDX 在本地网络上准备 JIT、连接你选择的游戏服务，并从已配对的 iPhone 接收卡片。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow AirmaiDX to prepare JIT, connect to your chosen game service, and receive cards from a paired iPhone on your local network."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルネットワークで JIT を準備し、選択したゲームサービスに接続し、ペアリング済みの iPhone からカードを受信します。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
