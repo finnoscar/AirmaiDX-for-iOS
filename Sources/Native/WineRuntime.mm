@@ -313,6 +313,8 @@ extern "C" void airmai_wine_configure_game(const char *workdir, const char *comm
     // sessions can still explicitly opt back in before starting Wine.
     setenv("MADEIRA_PROBES", "0", 0);
     setenv("MADEIRA_LEAN_DIAG", "1", 0);
+    // Let Wine leave more of a constrained task map available to Unity and Metal.
+    setenv("AIRMAI_COMPACT_FEX_ARENA", "1", 0);
     std::string config = std::string(workdir) + "\\segatools.ini";
     setenv("SEGATOOLS_CONFIG_PATH", config.c_str(), 1);
 }

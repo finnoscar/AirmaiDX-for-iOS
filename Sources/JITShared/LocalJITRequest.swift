@@ -6,8 +6,16 @@ struct LocalJITRequest: Codable {
     let pid: Int32
     let pairing: Data
     let script: String
+    var remotePairingPort: UInt16?
+
     struct Response: Codable {
         let success: Bool
         let message: String
+        var failure: Failure?
+        var canRetryConnection: Bool?
+    }
+
+    enum Failure: String, Codable {
+        case connection, pairing, developerImage, debugger, helper
     }
 }

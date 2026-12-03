@@ -7,7 +7,16 @@ struct InputView: View {
 
     var body: some View {
         ScrollView {
-            touchPanel
+            VStack(spacing: 16) {
+                RuntimePanel("手台键盘", symbol: "keyboard") {
+                    NavigationLink {
+                        CabinetKeyboardView()
+                    } label: {
+                        Label("按键映射与测试", systemImage: "gamecontroller")
+                    }
+                }
+                touchPanel
+            }
             .padding(20)
             .frame(maxWidth: 1000)
             .frame(maxWidth: .infinity)

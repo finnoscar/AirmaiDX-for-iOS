@@ -1,3 +1,4 @@
+import Security
 import SwiftUI
 import UIKit
 
@@ -19,6 +20,8 @@ struct PhoneReaderView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                SavedAimeCardPanel(suffix: runtime.savedAimeCardSuffix,
+                                   save: runtime.saveAimeCard, remove: runtime.removeSavedAimeCard)
                 if !isPad { appStatus }
                 PhoneReaderConnectionPanel(receiver: runtime.phoneReader)
             }
@@ -65,6 +68,136 @@ struct PhoneReaderView: View {
     private func refreshCardAppStatus() {
         cardAppInstalled = UIApplication.shared.canOpenURL(cardURL)
             || UIApplication.shared.canOpenURL(legacyCardURL)
+    }
+}
+
+private struct SavedAimeCardPanel: View {
+    let suffix: String?
+    let save: (String) -> Bool
+    let remove: () -> Bool
+    @State private var editing = false
+    @State private var confirmingRemoval = false
+    @State private var removalFailed = false
+
+    var body: some View {
+        RuntimePanel("已保存的卡片", symbol: "creditcard") {
+            if let suffix {
+                Label("卡片尾号 \(suffix)", systemImage: "checkmark.circle")
+                    .monospacedDigit()
+                Text("进入游戏刷卡页后，轻点「刷卡」使用这张卡。长按「刷卡」可选择其他读卡方式。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("更换卡片", systemImage: "pencil", action: edit)
+                    .buttonStyle(.bordered)
+                Button("移除已保存的卡片", systemImage: "trash", role: .destructive) {
+                    removalFailed = false
+                    confirmingRemoval = true
+                }
+                .buttonStyle(.bordered)
+                if removalFailed {
+                    Text("无法移除卡片，请解锁设备后重试。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("输入卡片上的 20 位 Access Code，即可在支持卡片登录的游戏刷卡页使用。")
+                    .foregroundStyle(.secondary)
+                Button("添加卡片", systemImage: "plus", action: edit)
+                    .buttonStyle(.bordered)
+            }
+        }
+        .controlSize(.large)
+        .sheet(isPresented: $editing) {
+            SavedAimeCardEditor(replacing: suffix != nil, save: save)
+        }
+        .confirmationDialog("移除已保存的卡片？", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+            Button("移除已保存的卡片", role: .destructive) { removalFailed = !remove() }
+        }
+    }
+
+    private func edit() {
+        removalFailed = false
+        editing = true
+    }
+}
+
+private struct SavedAimeCardEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let replacing: Bool
+    let save: (String) -> Bool
+    @State private var draft = ""
+    @State private var saveFailed = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("20 位 Access Code", text: $draft)
+                        .keyboardType(.asciiCapableNumberPad)
+                        .monospacedDigit()
+                    if saveFailed {
+                        Text("无法保存卡片，请解锁设备后重试。")
+                            .foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text("卡片保存在此设备的钥匙串中。请只添加你自己的卡片。")
+                }
+            }
+            .navigationTitle(replacing ? LocalizedStringKey("更换卡片") : LocalizedStringKey("添加卡片"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        if save(draft) { dismiss() } else { saveFailed = true }
+                    }
+                    .disabled(SavedAimeCardStore.normalize(draft) == nil)
+                }
+            }
+        }
+    }
+}
+
+enum SavedAimeCardStore {
+    private static let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.airmai.AirmaiDX.saved-card",
+        kSecAttrAccount as String: "aime-access-code"
+    ]
+
+    static func normalize(_ input: String) -> String? {
+        let code = input.filter { !$0.isWhitespace && $0 != "-" }
+        guard code.utf8.count == 20, code.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return code
+    }
+
+    static func load() -> String? {
+        var fields = query
+        fields[kSecReturnData as String] = true
+        fields[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(fields as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data, let value = String(data: data, encoding: .utf8) else { return nil }
+        return normalize(value)
+    }
+
+    static func save(_ code: String) -> Bool {
+        let data = Data(code.utf8)
+        let update = [kSecValueData as String: data]
+        let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        var fields = query
+        fields[kSecValueData as String] = data
+        fields[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(fields as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func remove() -> Bool {
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 }
 

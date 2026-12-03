@@ -22,8 +22,12 @@ struct AirmaiDXiOSApp: App {
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     runtime.setPhoneReaderForeground(phase != .background)
                 }
+                .onChange(of: runtime.presenting) { _, presenting in
+                    if !presenting { WineDisplayRouter.shared.updateExternalPresentation(nil) }
+                }
                 .fullScreenCover(isPresented: $runtime.presenting) {
                     WineGameScreen(runtime: runtime)
+                        .environmentObject(model)
                 }
                 .task {
                     #if DEBUG
@@ -65,13 +69,16 @@ struct AirmaiDXiOSApp: App {
                 }
         }
     }
+
 }
 
 
 private struct WineGameScreen: View {
     @ObservedObject var runtime: WineRuntimeController
+    @EnvironmentObject private var model: AppModel
     @State private var showFullCabinet = false
     @State private var showPhoneReader = false
+    @State private var showDisplayOptions = false
     @AppStorage("mobileTouchAssist") private var touchAssist = true
     @AppStorage("mobileTouchRadiusScale") private var touchRadiusScale = 1.25
     @AppStorage("mobileOuterRingExtension") private var outerRingExtension = 0.10
@@ -84,9 +91,10 @@ private struct WineGameScreen: View {
                 let playable = runtime.running && runtime.hasFrame
                 let canStart = playable && runtime.selectReady
                 let canScan = playable && (runtime.nfcEnabled || runtime.qrAvailable || runtime.phoneReaderPage)
-                let canSwitchLayout = playable && window.isWide
+                let showsExternal = WineDisplayRouter.shared.output != nil
+                let canSwitchLayout = playable && window.isWide && !showsExternal
                 WineMetalSurface(size: runtime.surfaceSize,
-                                 cropToPlayfield: canSwitchLayout && !showFullCabinet,
+                                 cropToPlayfield: showsExternal || (canSwitchLayout && !showFullCabinet),
                                  touchActive: playable && runtime.mobileTouchEnabled,
                                  touchAssist: touchAssist,
                                  navigationTouch: runtime.navigationTouch,
@@ -97,7 +105,7 @@ private struct WineGameScreen: View {
                     .ignoresSafeArea(.container, edges: isPad ? [] : [.top, .bottom])
                     .safeAreaInset(edge: .trailing, spacing: 0) {
                         if window.usesSideControls && playable {
-                            sideControls(canStart: canStart, canScan: canScan)
+                            sideControls(canStart: canStart, canScan: canScan, canSwitchLayout: canSwitchLayout)
                         }
                     }
                     .overlay(alignment: .bottom) {
@@ -124,6 +132,11 @@ private struct WineGameScreen: View {
                         }
                     }
                     .toolbar {
+                        if playable {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("显示设置", systemImage: "display") { showDisplayOptions = true }
+                            }
+                        }
                         WineGameToolbar(
                             canReturn: !runtime.running && !runtime.starting,
                             canStart: !window.usesSideControls && canStart,
@@ -131,15 +144,37 @@ private struct WineGameScreen: View {
                             canSwitchLayout: !window.usesSideControls && canSwitchLayout,
                             showFullCabinet: $showFullCabinet,
                             close: { runtime.presenting = false },
-                            start: runtime.selectPlayer, scan: scanForGame, scanUsesCamera: runtime.qrAvailable)
+                            start: runtime.selectPlayer, cardButton: cardButton)
                     }
             }
             .background(.black, ignoresSafeAreaEdges: .all)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
         }
+        .modifier(WineExternalPresentation(presentation: externalPresentation))
+        .modifier(WineCabinetKeys(
+            enabled: runtime.cabinetKeyboardEnabled && runtime.running && runtime.hasFrame && runtime.presenting
+                && !showDisplayOptions && !showPhoneReader && runtime.qrScannerTicket == nil
+                && !runtime.cardAppDownloadRequired,
+            map: model.configuration.cabinet.keyboardMap ?? CabinetKeyMap(),
+            onChange: runtime.setCabinetKeys
+        ))
         .sheet(isPresented: $showPhoneReader) {
             AirmaiCardPairingView(receiver: runtime.phoneReader, inGame: true)
+        }
+        .sheet(isPresented: $showDisplayOptions, onDismiss: runtime.releaseMobileTouch) {
+            NavigationStack {
+                Form {
+                    Section { ExternalOutputSettings(settings: $model.configuration.render, onSave: model.saveRuntimePreferences) }
+                }
+                .navigationTitle("显示设置")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { showDisplayOptions = false }
+                    }
+                }
+            }
         }
         .sheet(isPresented: Binding(get: { runtime.qrScannerTicket != nil }, set: { if !$0 { runtime.qrScannerTicket = nil } })) {
             if let ticket = runtime.qrScannerTicket {
@@ -154,36 +189,78 @@ private struct WineGameScreen: View {
         }
     }
 
+    private var externalPresentation: ExternalGamePresentation? {
+        let settings = model.configuration.render
+        guard runtime.presenting, settings.target == .automatic || settings.target == .external else { return nil }
+        return ExternalGamePresentation(renderSize: runtime.surfaceSize,
+                                        rotation: settings.externalRotation ?? .automatic,
+                                        fit: settings.externalFit ?? .fit)
+    }
+
+    private var cardButton: WineGameCardButton {
+        WineGameCardButton(usesCamera: runtime.qrAvailable, usesSavedCard: runtime.canSwipeSavedAimeCard,
+                           scan: scanForGame, scanOtherCard: scanOtherCardForGame)
+    }
+
     private func scanForGame() {
         if runtime.qrAvailable { runtime.scanQR() }
-        else if runtime.nfcEnabled { runtime.scanAime() }
+        else if runtime.canSwipeSavedAimeCard { runtime.swipeSavedAimeCard() }
+        else { scanOtherCardForGame() }
+    }
+
+    private func scanOtherCardForGame() {
+        if runtime.nfcEnabled { runtime.scanAime() }
         else if runtime.phoneReaderPage {
             if isPad { showPhoneReader = true }
             else { runtime.scanUsingCardApp() }
         }
     }
 
-    private func sideControls(canStart: Bool, canScan: Bool) -> some View {
+    private func sideControls(canStart: Bool, canScan: Bool, canSwitchLayout: Bool) -> some View {
         VStack(spacing: 8) {
             if canStart {
                 Button("开始", systemImage: "play.fill", action: runtime.selectPlayer)
                     .frame(minWidth: 44, minHeight: 44)
             }
             if canScan {
-                Button(runtime.qrAvailable ? LocalizedStringKey("扫码") : LocalizedStringKey("刷卡"),
-                       systemImage: runtime.qrAvailable ? "qrcode.viewfinder" : "wave.3.right.circle", action: scanForGame)
-                    .frame(minWidth: 44, minHeight: 44)
+                cardButton.frame(minWidth: 44, minHeight: 44)
             }
-            Button(showFullCabinet ? LocalizedStringKey("只显示游戏圆盘") : LocalizedStringKey("显示完整机台"),
-                   systemImage: showFullCabinet ? "circle" : "rectangle.portrait") {
-                showFullCabinet.toggle()
+            if canSwitchLayout {
+                Button(showFullCabinet ? LocalizedStringKey("只显示游戏圆盘") : LocalizedStringKey("显示完整机台"),
+                       systemImage: showFullCabinet ? "circle" : "rectangle.portrait") {
+                    showFullCabinet.toggle()
+                }
+                .frame(minWidth: 44, minHeight: 44)
             }
-            .frame(minWidth: 44, minHeight: 44)
         }
         .labelStyle(.iconOnly)
         .modifier(WineGameSideButtonStyle())
         .frame(width: HDDGameWindowLayout.sideControlsWidth)
         .frame(maxHeight: .infinity)
+    }
+}
+
+private struct WineGameCardButton: View {
+    let usesCamera: Bool
+    let usesSavedCard: Bool
+    let scan: () -> Void
+    let scanOtherCard: () -> Void
+
+    var body: some View {
+        if usesSavedCard {
+            button
+                .accessibilityHint(Text("使用已保存的卡片"))
+                .contextMenu {
+                    Button("使用其他读卡方式", systemImage: "wave.3.right.circle", action: scanOtherCard)
+                }
+        } else {
+            button
+        }
+    }
+
+    private var button: some View {
+        Button(usesCamera ? LocalizedStringKey("扫码") : LocalizedStringKey("刷卡"),
+               systemImage: usesCamera ? "qrcode.viewfinder" : "wave.3.right.circle", action: scan)
     }
 }
 
@@ -208,8 +285,7 @@ private struct WineGameToolbar: ToolbarContent {
     @Binding var showFullCabinet: Bool
     let close: () -> Void
     let start: () -> Void
-    let scan: () -> Void
-    let scanUsesCamera: Bool
+    let cardButton: WineGameCardButton
 
     var body: some ToolbarContent {
         if canReturn {
@@ -224,8 +300,7 @@ private struct WineGameToolbar: ToolbarContent {
         }
         if canScan {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(scanUsesCamera ? LocalizedStringKey("扫码") : LocalizedStringKey("刷卡"),
-                       systemImage: scanUsesCamera ? "qrcode.viewfinder" : "wave.3.right.circle", action: scan)
+                cardButton
             }
         }
         if canSwitchLayout {

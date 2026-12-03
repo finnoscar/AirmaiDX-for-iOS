@@ -1,5 +1,6 @@
 import Foundation
 import StikJIT
+import Synchronization
 
 /// Debugging must happen in a different process from the game host.
 @objc(AirmaiJITHelperHandler)
@@ -9,6 +10,7 @@ final class AirmaiJITHelperHandler: NSObject, NSExtensionRequestHandling {
         let data = (context.inputItems.first as? NSExtensionItem)?.userInfo?[LocalJITRequest.requestKey] as? Data
         Self.queue.async {
             let response: LocalJITRequest.Response
+            let reachedDebugPhase = Mutex(false)
             do {
                 guard let data else { throw CocoaError(.fileReadCorruptFile) }
                 let request = try JSONDecoder().decode(LocalJITRequest.self, from: data)
@@ -21,17 +23,48 @@ final class AirmaiJITHelperHandler: NSObject, NSExtensionRequestHandling {
                 let pairing = root.appendingPathComponent(UUID().uuidString + ".plist")
                 try request.pairing.write(to: pairing, options: [.atomic, .completeFileProtection])
                 defer { try? FileManager.default.removeItem(at: pairing) }
+                let configuration: StikJIT.Configuration = request.remotePairingPort.map { .init(rsdPort: $0) } ?? .default
                 try StikJIT.enableJIT(targetPID: request.pid, pairingFile: pairing,
-                    ddiPaths: DDIPaths.default(in: root), script: .customBase64(request.script), forceScript: true,
-                    preparationProgress: { NSLog("[AirmaiJIT] %@", String(describing: $0)) },
-                    progress: { NSLog("[AirmaiJIT] %@", $0) })
+                    ddiPaths: DDIPaths.default(in: root), configuration: configuration,
+                    script: .customBase64(request.script), forceScript: true,
+                    preparationProgress: { stage in
+                        if case .ready = stage { reachedDebugPhase.withLock { $0 = true } }
+                        NSLog("[AirmaiJIT] %@", String(describing: stage))
+                    }, progress: { NSLog("[AirmaiJIT] %@", $0) })
                 response = .init(success: true, message: "Debugger detached")
             } catch {
-                response = .init(success: false, message: error.localizedDescription)
+                let category = Self.category(error)
+                // Only the host can validate a fresh route before trying again.
+                // Once preparation completes, the debugger could have started the script.
+                let canRetry = category == .connection && !reachedDebugPhase.withLock({ $0 })
+                response = .init(success: false, message: error.localizedDescription,
+                                 failure: category, canRetryConnection: canRetry)
             }
             let item = NSExtensionItem()
             item.userInfo = [LocalJITRequest.responseKey: (try? JSONEncoder().encode(response)) ?? Data()]
             context.completeRequest(returningItems: [item])
+        }
+    }
+
+    private static func category(_ error: Error) -> LocalJITRequest.Failure {
+        guard let error = error as? StikJITError else { return .helper }
+        switch error {
+        case .pairingFile: return .pairing
+        case .ddiDownload, .ddiFilesMissing, .ddiNotMounted: return .developerImage
+        case .debugProxyUnavailable, .scriptUnavailable, .customScript, .scriptExecution, .txmDetectionUnavailable:
+            return .debugger
+        case .device, .deviceNotReady:
+            let reason = error.localizedDescription.lowercased()
+            if ["invalidhostid", "invalid host id", "pairing rejected", "invalid pairing", "pair verification"].contains(where: reason.contains) {
+                return .pairing
+            }
+            if ["connection refused", "connectionrefused", "connection reset", "connectionreset",
+                "timed out", "timedout", "network unreachable", "networkunreachable",
+                "host unreachable", "hostunreachable", "no route", "early eof"].contains(where: reason.contains) {
+                return .connection
+            }
+            return .debugger
+        @unknown default: return .helper
         }
     }
 }

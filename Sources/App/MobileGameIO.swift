@@ -11,14 +11,19 @@ private struct MobileNFCCallback: @unchecked Sendable {
     let tag: any NFCFeliCaTag
 }
 
-/// Foreground-only input for the currently running Wine prefix. Card data is
-/// delivered to the reader as its native IDm, never as an Aime access code.
+/// Foreground-only input for the currently running Wine prefix. Native NFC
+/// delivers an IDm; an explicitly provided access code uses the Aime reader ABI.
 @MainActor
 final class MobileGameIO: NSObject {
     private var directory: URL?
     private var touchFile: URL?
     private let touchWriter = MobileTouchWriter()
     private var held: UInt64 = 0
+    private var screenHeld: UInt64 = 0
+    private var cabinetHeld: UInt64 = 0
+    private var wiredButtons: UInt64 = 0
+    private var physicalTouch: UInt64 = 0
+    private var physicalCounters = [UInt8](repeating: 0, count: 35)
     private var selectHeld = false
     private var counters = [UInt8](repeating: 0, count: 42)
     private var epoch: UInt8 = 0
@@ -55,25 +60,64 @@ final class MobileGameIO: NSObject {
     }
 
     func setTouch(_ state: UInt64) {
+        screenHeld = state & ((1 << 41) - 1)
+        updateInput()
+    }
+
+    func setCabinetKeys(_ state: UInt64) {
+        cabinetHeld = state & (((1 << 9) - 1) << 33)
+        updateInput()
+    }
+
+    func setWiredButtons(_ state: UInt64) {
+        wiredButtons = state & (((1 << 9) - 1) << 33)
+        updateInput()
+    }
+
+    func setCabinetTouch(_ state: UInt64) {
         guard touchFile != nil else { return }
-        setState((state & ((1 << 41) - 1)) | (selectHeld ? 1 << 41 : 0))
+        let next = state & CabinetWire.touchMask
+        guard next != physicalTouch else { return }
+        var pressed = next & ~physicalTouch
+        while pressed != 0 {
+            physicalCounters[pressed.trailingZeroBitCount] &+= 1
+            pressed &= pressed - 1
+        }
+        physicalTouch = next
+        writeTouch()
+        updateHeartbeat()
+    }
+
+    func releaseScreenTouch() {
+        screenHeld = 0
+        if cabinetHeld == 0 && wiredButtons == 0 && physicalTouch == 0 { releaseTouch() }
+        else { updateInput() }
+    }
+
+    private func updateInput() {
+        guard touchFile != nil else { return }
+        setState(screenHeld | cabinetHeld | wiredButtons | (selectHeld ? 1 << 41 : 0))
     }
 
     func select() {
         selectRelease?.cancel()
         selectHeld = true
-        setTouch(held)
+        updateInput()
         selectRelease = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(130)) } catch { return }
             guard let self else { return }
             self.selectHeld = false
-            self.setTouch(self.held)
+            self.updateInput()
         }
     }
 
     func releaseTouch() {
         selectRelease?.cancel(); selectRelease = nil
         selectHeld = false
+        screenHeld = 0
+        cabinetHeld = 0
+        wiredButtons = 0
+        physicalTouch = 0
         held = 0
         epoch &+= 1
         heartbeat?.invalidate(); heartbeat = nil
@@ -106,7 +150,11 @@ final class MobileGameIO: NSObject {
         }
         held = state
         writeTouch()
-        if state == 0 { heartbeat?.invalidate(); heartbeat = nil }
+        updateHeartbeat()
+    }
+
+    private func updateHeartbeat() {
+        if held == 0 && physicalTouch == 0 { heartbeat?.invalidate(); heartbeat = nil }
         else if heartbeat == nil {
             let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.writeTouch() }
@@ -128,6 +176,8 @@ final class MobileGameIO: NSObject {
         packet.append(epoch)
         packet.append(contentsOf: counters)
         packet.append(0)
+        packet.appendLE(physicalTouch)
+        packet.append(contentsOf: physicalCounters)
         return packet
     }
 
@@ -226,7 +276,7 @@ final class MobileGameIO: NSObject {
         session.invalidate()
     }
 
-    func presentRemoteAime(_ accessCode: String) -> String? {
+    func presentAimeAccessCode(_ accessCode: String) -> String? {
         guard readerEnabled, let directory, let ticket = cardPageTicket, ticket > 0,
               Self.readCardTicket(in: directory) == ticket,
               (Self.readTicket(named: "qr-page", in: directory) ?? 0) == 0, Self.ready("reader-ready", in: directory) else {
@@ -245,7 +295,7 @@ final class MobileGameIO: NSObject {
               (Self.readTicket(named: "qr-page", in: directory) ?? 0) == 0,
               Self.ready("reader-ready", in: directory) else { return "readerNotReady" }
         guard session == nil, receipt == nil else { return "readerBusy" }
-        if let accessCode = result.accessCode { return presentRemoteAime(accessCode) }
+        if let accessCode = result.accessCode { return presentAimeAccessCode(accessCode) }
         guard result.status == .scanned, let idm = result.idm, idm.count == 8,
               idm.contains(where: { $0 != 0 }) else { return "invalidCard" }
         return enqueueCard(idm, in: directory, forRemoteTicket: ticket) ? nil : "unavailable"

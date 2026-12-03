@@ -9,9 +9,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var libraryEntries: [HDDLibraryEntry] = []
     @Published private(set) var hasManagedHDD = false
     @Published private(set) var removingEntryID: String?
-    @Published var importing = false
+    @Published private(set) var importing = false
     @Published private(set) var managingMusic = false
-    @Published var importProgress: HDDImportProgress?
+    @Published private(set) var importProgress: HDDImportProgress?
+    @Published private(set) var importIssue: HDDImportIssue?
     @Published var alertMessage: String?
     @Published private(set) var debuggerJITStatus = DebuggerJITStatus.current()
     @Published var rawConfigurations: [String: String] = [
@@ -176,14 +177,52 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func importHDD(from url: URL) {
-        guard !managingHDD else { return }
-        SupportLogs.shared.record(.importing, "validatingAndCopying", reset: true)
+    func beginHDDSelection() {
+        importIssue = nil
+        alertMessage = nil
+        SupportLogs.shared.record(.importing, "pickerOpened", reset: true)
+    }
+
+    func cancelHDDSelection() {
+        SupportLogs.shared.record(.importing, "cancelled")
+    }
+
+    func handleHDDSelection(_ result: Result<[URL], Error>, canImport: Bool) {
+        switch result {
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled {
+                cancelHDDSelection()
+            } else {
+                recordImportFailure(.init(error), details: HDDUserDiagnostics.failure(error), step: "picker")
+            }
+        case .success(let urls):
+            guard urls.count == 1, let url = urls.first else {
+                recordImportFailure(.noFolder, details: ["reason": "noFolder"], step: "picker")
+                return
+            }
+            SupportLogs.shared.record(.importing, "folderSelected")
+            guard canImport, !managingHDD else {
+                recordImportFailure(.busy, details: ["reason": "busy"], step: "picker")
+                return
+            }
+            importHDD(from: url)
+        }
+    }
+
+    private func recordImportFailure(_ issue: HDDImportIssue, details: [String: String], step: String) {
+        SupportLogs.shared.record(.importing, "failed", details: details.merging(["step": step]) { _, new in new })
+        importIssue = issue
+    }
+
+    private func importHDD(from url: URL) {
         importing = true
         importProgress = nil
-        alertMessage = nil
+        importIssue = nil
+        // Keep the original URL scoped across coordination and all reads.
+        let accessing = url.startAccessingSecurityScopedResource()
+        SupportLogs.shared.record(.importing, "waitingForFolderAccess",
+                                  details: ["securityScopeAcquired": String(accessing)])
         Task {
-            let accessing = url.startAccessingSecurityScopedResource()
             let previousIdleSetting = UIApplication.shared.isIdleTimerDisabled
             UIApplication.shared.isIdleTimerDisabled = true
             defer {
@@ -194,18 +233,39 @@ final class AppModel: ObservableObject {
             do {
                 let library = Self.library
                 let result = try await Task.detached(priority: .userInitiated) {
-                    try library.importCopy(from: url) { [weak self] update in
-                        Task { @MainActor in self?.importProgress = update }
+                    try Self.readImportFolder(url) { coordinatedURL in
+                        try library.importCopy(from: coordinatedURL) { [weak self] update in
+                            Task { @MainActor in
+                                guard let self, self.importing else { return }
+                                if self.importProgress == nil {
+                                    SupportLogs.shared.record(.importing, "copying")
+                                }
+                                self.importProgress = update
+                            }
+                        }
                     }
                 }.value
-                SupportLogs.shared.record(.importing, "finished")
                 activate(result)
                 refreshLibrary()
+                SupportLogs.shared.record(.importing, "finished")
             } catch {
-                SupportLogs.shared.record(.importing, "failed", details: HDDUserDiagnostics.failure(error))
-                alertMessage = error.localizedDescription
+                let accessError = error as? HDDImportFolderAccessError
+                recordImportFailure(.init(error), details: HDDUserDiagnostics.failure(accessError?.underlying ?? error),
+                                    step: accessError == nil ? "readOrCopy" : "folderAccess")
             }
         }
+    }
+
+    private nonisolated static func readImportFolder(_ url: URL, copy: (URL) throws -> ImportedHDD) throws -> ImportedHDD {
+        // Files can return a directory before its provider has made it readable.
+        var coordinationError: NSError?
+        var result: Result<ImportedHDD, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { coordinatedURL in
+            result = Result { try copy(coordinatedURL) }
+        }
+        if let result { return try result.get() }
+        if let coordinationError { throw HDDImportFolderAccessError(underlying: coordinationError) }
+        throw HDDValidationError.inaccessible
     }
 
     func clearImportedHDD() {
@@ -311,6 +371,28 @@ final class AppModel: ObservableObject {
             .appendingPathComponent(identity, isDirectory: true)
             .appendingPathComponent(name == "segatools.ini" && !legacy ? "segatools.user.ini" : name)
     }
+}
+
+enum HDDImportIssue {
+    case noFolder
+    case busy
+    case unreadableFolder
+    case other(String)
+
+    init(_ error: Error) {
+        if error is HDDImportFolderAccessError || (error as? HDDValidationError) == .inaccessible {
+            self = .unreadableFolder
+        } else if let code = (error as? CocoaError)?.code,
+                  [.fileReadNoPermission, .fileReadNoSuchFile, .fileNoSuchFile].contains(code) {
+            self = .unreadableFolder
+        } else {
+            self = .other(error.localizedDescription)
+        }
+    }
+}
+
+private struct HDDImportFolderAccessError: Error {
+    let underlying: NSError
 }
 
 private enum ConfigurationStorageError: LocalizedError {

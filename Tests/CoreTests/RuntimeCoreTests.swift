@@ -3,6 +3,50 @@ import XCTest
 @testable import AirmaiDXRuntimeCore
 
 final class RuntimeCoreTests: XCTestCase {
+    func testCabinetReportsFollowMacHDXAndADXValidation() throws {
+        let frame: [UInt8] = [0x28, 1, 0, 0, 6, 0, 0, 8, 0x29]
+        let expected: UInt64 = 1 | (6 << 15) | (8 << 30)
+        XCTAssertEqual(CabinetWire.touch(frame, mode: .adxTouch), expected)
+        XCTAssertEqual(CabinetWire.touch(frame, mode: .hdxTouch), expected)
+        var hdxStatus = frame
+        hdxStatus[1] = 0x81
+        XCTAssertEqual(CabinetWire.touch(hdxStatus, mode: .hdxTouch), expected)
+        XCTAssertNil(CabinetWire.touch(hdxStatus, mode: .adxTouch))
+        hdxStatus[8] = 0x28
+        XCTAssertNil(CabinetWire.touch(hdxStatus, mode: .hdxTouch))
+        var reserved = frame
+        reserved[7] = 16
+        XCTAssertNil(CabinetWire.touch(reserved, mode: .adxTouch))
+        XCTAssertEqual(CabinetWire.touch(reserved, mode: .hdxTouch), 1 | (6 << 15) | (1 << 34))
+
+        let command: [UInt8] = [0x31, 7, 255, 0xE0, 128]
+        let wrapped = try XCTUnwrap(CabinetWire.encode(.hdxLights, command))
+        XCTAssertTrue(wrapped.allSatisfy { $0 < 128 })
+        XCTAssertEqual(CabinetWire.decode(wrapped)?.0, .hdxLights)
+        XCTAssertEqual(CabinetWire.decode(wrapped)?.1, command)
+        XCTAssertTrue(CabinetWire.validHDXLight(command))
+        XCTAssertFalse(CabinetWire.validHDXLight([0x31, 8, 255, 255, 255]))
+        XCTAssertFalse(CabinetWire.validHDXLight([0x10]))
+        XCTAssertNil(CabinetWire.decode(Array(wrapped.dropLast())))
+        XCTAssertEqual(CabinetWire.buttons([0x81, 1]), (1 << 33) | (1 << 40) | (1 << 41))
+        XCTAssertNil(CabinetWire.buttons([0, 2]))
+    }
+
+    func testCabinetKeyboardRemapKeepsOuterButtonsAndSelectSeparate() {
+        var map = CabinetKeyMap()
+        let defaultKeys = [0x1A, 0x08, 0x07, 0x06, 0x1B, 0x1D, 0x04, 0x14, 0x28]
+        for (slot, code) in defaultKeys.enumerated() {
+            XCTAssertEqual(map.signal(for: code), 1 << (33 + slot))
+        }
+        map.assign(0x06, to: 0)
+        XCTAssertEqual(map.signal(for: 0x06), 1 << 33)
+        XCTAssertEqual(map.signal(for: 0x1A), 1 << 36)
+        map.assign(0xE0, to: 8) // Modifier keys aren't captured.
+        XCTAssertEqual(map.signal(for: 0x28), 1 << 41)
+        XCTAssertEqual(map.signal(for: 0xE0), 0)
+        XCTAssertEqual(try JSONDecoder().decode(CabinetKeyMap.self, from: JSONEncoder().encode(map)), map)
+    }
+
     func testLaunchTracksActualMilestonesWithoutGuessingReadiness() {
         let starting = HDDLaunchStage.startingWine
         XCTAssertEqual(starting.advanced(launcherLog: "AMDAEMON_CREATE_BEGIN\r\n", frames: 0), .startingDaemon)
@@ -37,6 +81,26 @@ final class RuntimeCoreTests: XCTestCase {
         XCTAssertEqual(landscape.viewport.size, CGSize(width: 830, height: 830))
         XCTAssertLessThan(landscape.frame.minY, 0)
         XCTAssertEqual(landscape.frame.maxY, landscape.viewport.height, accuracy: 0.01)
+    }
+
+    func testRotatedCabinetOutputPreservesTheFullPortraitFrame() {
+        let render = CGSize(width: 720, height: 1280)
+        let horizontalTiming = CGSize(width: 1920, height: 1080)
+        let rotated = HDDExternalDisplayLayout(output: horizontalTiming, render: render, rotation: .automatic, fit: .fit)
+        XCTAssertEqual(rotated.quarterTurns, 1)
+        XCTAssertEqual(rotated.size, CGSize(width: 1080, height: 1920))
+
+        let verticalTiming = CGSize(width: 1080, height: 1920)
+        let upright = HDDExternalDisplayLayout(output: verticalTiming, render: render, rotation: .automatic, fit: .fit)
+        XCTAssertEqual(upright.quarterTurns, 0)
+        XCTAssertEqual(upright.size, rotated.size)
+
+        let widerTiming = CGSize(width: 2560, height: 1080)
+        let fit = HDDExternalDisplayLayout(output: widerTiming, render: render, rotation: .counterclockwise, fit: .fit)
+        let fill = HDDExternalDisplayLayout(output: widerTiming, render: render, rotation: .counterclockwise, fit: .fill)
+        XCTAssertEqual(fit.quarterTurns, 3)
+        XCTAssertEqual(fit.size, CGSize(width: 1080, height: 1920))
+        XCTAssertEqual(fill.size, CGSize(width: 1440, height: 2560))
     }
 
     func testPadWindowKeepsSideControlsOutsideThePlayfield() {
@@ -218,7 +282,7 @@ final class RuntimeCoreTests: XCTestCase {
         configuration.network.defaultHost = "play.example.net"
         configuration.network.aimeDBHost = "aime.example.net"
         XCTAssertThrowsError(try configuration.validated())
-        configuration.network.keychipID = "A001-00000000001"
+        configuration.network.keychipID = "A123-10000000001"
         XCTAssertNoThrow(try configuration.validated())
     }
 

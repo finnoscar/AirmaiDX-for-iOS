@@ -552,7 +552,7 @@ index 559c8dd..7079ffa 100644
  
          call.create_thread.type      = APC_CREATE_THREAD;
 diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
-index 06cd0d1..1d4ab24 100644
+index 06cd0d1..d3a3662 100644
 --- a/build/ntdll-unix/virtual_ios.c
 +++ b/build/ntdll-unix/virtual_ios.c
 @@ -12575,6 +12575,7 @@ extern const void *crypt32_unix_call_funcs[];
@@ -669,7 +669,33 @@ index 06cd0d1..1d4ab24 100644
      /* ml366: NAME the image whose placement failed. ml365's mmdevapi load
       * returned c0000017 with zero attributable evidence — the [va-scan]
       * FAILED line was storm-gated and nothing tied a placement failure to a
-@@ -36844,6 +36907,37 @@ static void ios_query_clip_free( char *base, char **region_start, char **region_
+@@ -34151,6 +34214,25 @@ void ios_reserve_fex_arena(void)
+                 dprintf( 2, "[fex-arena] ml901 %s: moved out of CoreAnimation's range 0x%llx..0x%llx to 0x%llx after %u tries\n",
+                          plan[i].what, ios_layerkit_lo, ios_layerkit_hi, (unsigned long long)addr, tries );
+         }
++        /* On the constrained iOS device layout the 4 GiB fallback can consume
++         * most of the only host window still available to Unity and Metal.
++         * Airmai's crash traces show a little over 2 GiB used in that arena
++         * while ordinary host mappings already have no contiguous space.
++         * Return its last GiB before registering or publishing it, keeping the
++         * successful placement and leaving room for normal kernel allocations. */
++        if (i != 0 && size == (4ull << 30) &&
++            arena_task_max >= 0x7000000000ull && arena_task_max <= 0x7180000000ull &&
++            addr <= arena_task_max - size && addr + size > ios_layerkit_lo &&
++            addr < ios_layerkit_hi)
++        {
++            const char *compact = getenv( "AIRMAI_COMPACT_FEX_ARENA" );
++            if (compact && !strcmp( compact, "1" ) &&
++                mach_vm_deallocate( mach_task_self(), addr + (3ull << 30), 1ull << 30 ) == KERN_SUCCESS)
++            {
++                size = 3ull << 30;
++                dprintf( 2, "[airmai-va] compact FEX arena reserved 3072 MiB\n" );
++            }
++        }
+         if (addr < plan[i].lo || addr + size > plan[i].hi)
+         {
+             /* ml801: an out-of-window placement is NOT automatically wrong.
+@@ -36844,6 +36926,37 @@ static void ios_query_clip_free( char *base, char **region_start, char **region_
      if (!ios_query_clip_enabled()) return;
      if (ios_wow_slot_current()) return;
  

@@ -59,6 +59,6 @@ Open **More → Help & Diagnostics → Export Diagnostic Logs** on iPhone, or us
 
 ## Development and license
 
-See the [build guide](docs/BUILDING.md) and [runtime source references](docs/RUNTIME-SOURCES.md) for the source used by Build 17, including the upstream revisions and local changes.
+See the [build guide](docs/BUILDING.md) and [runtime source references](docs/RUNTIME-SOURCES.md) for the source used by Build 26, including the upstream revisions and local changes.
 
 AirmaiDX for iOS is an independent project released under [GPL-3.0-or-later](LICENSE). Bundled components retain their own licenses. See the [third-party notices](LICENSE-NOTICE.md).

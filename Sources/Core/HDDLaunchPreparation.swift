@@ -162,13 +162,16 @@ public struct HDDLaunchPreparation: Sendable {
 
     static func requiresLowerMemoryPreset(_ report: [String: Any]) -> Bool {
         if report["stabilityPreset"] as? String == "minimum" { return true }
+        let didNotFinishCleanly = report["running"] as? Bool == true ||
+            (report["windowsExitCode"] as? String).map({ $0 != "0x00000000" }) == true ||
+            (report["exitCode"] as? Int32 ?? 0) != 0
+        // Enough physical memory can remain when contiguous process addresses
+        // are gone. Use the allocator evidence even at a high RAM low-water mark.
+        if didNotFinishCleanly, report["addressSpaceExhausted"] as? Bool == true { return true }
         // A closed process may return memory before the final report is saved.
         // Use the recorded low-water mark and keep a clean Windows exit distinct.
-        guard report["stabilityPreset"] as? String == "compact",
+        guard didNotFinishCleanly, report["stabilityPreset"] as? String == "compact",
               (report["frames"] as? UInt64 ?? 0) > 0,
-              report["running"] as? Bool == true ||
-                  (report["windowsExitCode"] as? String).map({ $0 != "0x00000000" }) == true ||
-                  (report["exitCode"] as? Int32 ?? 0) != 0,
               let host = report["host"] as? [String: Any],
               let remaining = (host["minimumHeadroomBytes"] ?? host["memoryHeadroomBytes"]) as? UInt64,
               remaining > 0, remaining < 384 * 1024 * 1024 else { return false }

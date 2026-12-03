@@ -13,7 +13,7 @@ private func nativeWineStart(_ prefix: UnsafePointer<CChar>, _ executable: Unsaf
                              _ arguments: UnsafePointer<CChar>, _ workdir: UnsafePointer<CChar>, _ width: Int32, _ height: Int32) -> Int32
 @_silgen_name("airmai_wine_is_running") private func nativeWineRunning() -> Int32
 @_silgen_name("airmai_wine_exit_code") private func nativeWineExitCode() -> Int32
-@_silgen_name("airmai_wine_set_layer") private func nativeWineSetLayer(_ layer: UnsafeMutableRawPointer?)
+@_silgen_name("airmai_wine_set_layer") func nativeWineSetLayer(_ layer: UnsafeMutableRawPointer?)
 @_silgen_name("airmai_wine_has_layer") private func nativeWineHasLayer() -> Bool
 @_silgen_name("airmai_wine_frame_count") private func nativeWineFrameCount() -> UInt64
 @_silgen_name("airmai_wine_publish_report") private func nativePublishReport(_ report: UnsafePointer<CChar>)
@@ -37,6 +37,7 @@ final class WineRuntimeController: ObservableObject {
     @Published var presenting = false
     @Published private(set) var surfaceSize = CGSize(width: 1080, height: 1920)
     @Published private(set) var mobileTouchEnabled = false
+    @Published private(set) var cabinetKeyboardEnabled = false
     @Published private(set) var navigationTouch = false
     @Published private(set) var nfcEnabled = false
     @Published private(set) var qrAvailable = false
@@ -46,17 +47,23 @@ final class WineRuntimeController: ObservableObject {
     @Published private(set) var cardStatus: String?
     let phoneReader = AirmaiCardReceiver()
     @Published private(set) var phoneReaderPage = false
+    @Published private(set) var savedAimeCardSuffix: String?
     @Published var cardAppDownloadRequired = false
     private var cardAppTransaction: CardAppHandoff.Transaction?
     private var cardAppDelivery: Task<Void, Never>?
     private var localNFCFailed = false
     private let mobileIO = MobileGameIO()
+    private var cabinetLink: MobileCabinetLink?
     private let allowsPhoneReader = UIDevice.current.userInterfaceIdiom == .pad
 
     func setPhoneReaderForeground(_ foreground: Bool) {
-        guard allowsPhoneReader else { return }
-        phoneReader.setForeground(foreground)
-        if !foreground { mobileIO.discardRemoteCard() }
+        if allowsPhoneReader { phoneReader.setForeground(foreground) }
+        if foreground {
+            let suffix = SavedAimeCardStore.load().map { String($0.suffix(4)) }
+            if savedAimeCardSuffix != suffix { savedAimeCardSuffix = suffix }
+        } else {
+            mobileIO.discardRemoteCard()
+        }
     }
 
     init() {
@@ -69,7 +76,7 @@ final class WineRuntimeController: ObservableObject {
         phoneReader.presentCard = { [weak self] code in
             guard let self, self.allowsPhoneReader, self.running, self.presenting, self.phoneReaderPage,
                   UIApplication.shared.applicationState == .active else { return "readerNotReady" }
-            return self.mobileIO.presentRemoteAime(code)
+            return self.mobileIO.presentAimeAccessCode(code)
         }
     }
     private var attempted = false
@@ -77,11 +84,40 @@ final class WineRuntimeController: ObservableObject {
     private var reportedDaemonExit = false
 
     func setMobileTouch(_ state: UInt64) { mobileIO.setTouch(state) }
-    func releaseMobileTouch() { mobileIO.releaseTouch() }
+    func releaseMobileTouch() { mobileIO.releaseScreenTouch() }
+    func setCabinetKeys(_ state: UInt64) { mobileIO.setCabinetKeys(state) }
     func selectPlayer() { mobileIO.select() }
     func scanAime() {
         if nfcEnabled && !localNFCFailed { mobileIO.scan() }
         else { scanUsingCardApp() }
+    }
+
+    var canSwipeSavedAimeCard: Bool { phoneReaderPage && !qrAvailable && savedAimeCardSuffix != nil }
+
+    func saveAimeCard(_ input: String) -> Bool {
+        guard let code = SavedAimeCardStore.normalize(input), SavedAimeCardStore.save(code) else { return false }
+        savedAimeCardSuffix = String(code.suffix(4))
+        return true
+    }
+
+    func removeSavedAimeCard() -> Bool {
+        guard SavedAimeCardStore.remove() else { return false }
+        savedAimeCardSuffix = nil
+        return true
+    }
+
+    func swipeSavedAimeCard() {
+        guard canSwipeSavedAimeCard, running, presenting, UIApplication.shared.applicationState == .active else { return }
+        guard let code = SavedAimeCardStore.load() else {
+            cardStatus = String(localized: "无法读取已保存的卡片，请前往读卡器页面检查。")
+            return
+        }
+        switch mobileIO.presentAimeAccessCode(code) {
+        case nil: break // The reader reports delivery and acknowledgement separately.
+        case "readerNotReady": cardStatus = String(localized: "游戏未准备好读取卡片，请停在刷卡页重试。")
+        case "readerBusy": break // Preserve the in-flight card's status.
+        default: cardStatus = String(localized: "未能将卡片交给游戏，请重试。")
+        }
     }
 
     func scanUsingCardApp() {
@@ -192,8 +228,11 @@ final class WineRuntimeController: ObservableObject {
             cardAppDelivery?.cancel(); cardAppDelivery = nil
             localNFCFailed = false
             launchStage = nil
+            cabinetLink?.stop()
+            cabinetLink = nil
             mobileIO.stop()
             mobileTouchEnabled = false
+            cabinetKeyboardEnabled = false
             nfcEnabled = false
             phoneReaderPage = false
             qrAvailable = false; qrScannerTicket = nil; qrPrompt = GameCardPrompt()
@@ -253,9 +292,12 @@ final class WineRuntimeController: ObservableObject {
             let readerResource = configuration.cabinet.cardReaderEnabled
                 ? resources.url(forResource: "AirmaiMobileReader", withExtension: "dll", subdirectory: "RuntimeProbes") : nil
             let canUseCamera = DataScannerViewController.isSupported
+            let useCabinet = configuration.cabinet.hdxEnabled || configuration.cabinet.adxEnabled
+            let needsInput = configuration.cabinet.touchEnabled || configuration.cabinet.keyboardFallback || useCabinet
             let presentation = try await Task.detached(priority: .userInitiated) {
                 try HDDDiagnosticOverlay.prepareMobileLaunch(launch, repairAPI: repairAPI, skipEOS: skipEOS,
-                    adapter: adapter, touch: configuration.cabinet.touchEnabled, reader: readerResource, qrCamera: canUseCamera,
+                    adapter: adapter, touch: needsInput,
+                    reader: readerResource, qrCamera: canUseCamera,
                     omitLegacyDesktopMods: omitDesktopMods, skipLegacyAquaMaiCommon: skipLegacyAquaMaiCommon,
                     legacyBootTrace: traceLegacyBoot)
             }.value
@@ -273,8 +315,19 @@ final class WineRuntimeController: ObservableObject {
             let windowsPackage = presentation.package
             if let directory = presentation.ioDirectory {
                 mobileIO.onCardStatus = { [weak self] in self?.cardStatus = $0 }
-                mobileTouchEnabled = presentation.touchEnabled
+                mobileTouchEnabled = presentation.touchEnabled && configuration.cabinet.touchEnabled
+                cabinetKeyboardEnabled = presentation.touchEnabled && configuration.cabinet.keyboardFallback
                 await mobileIO.configure(directory: directory, touch: presentation.touchEnabled, reader: presentation.readerEnabled, qr: presentation.qrEnabled)
+                if useCabinet && presentation.touchEnabled {
+                    let link = MobileCabinetLink(directory: directory, allowHDX: configuration.cabinet.hdxEnabled,
+                                                 allowADX: configuration.cabinet.adxEnabled, useLights: configuration.cabinet.ledEnabled) { [weak self] bits in
+                        self?.mobileIO.setCabinetTouch(bits)
+                    } onButtons: { [weak self] bits in
+                        self?.mobileIO.setWiredButtons(bits)
+                    }
+                    cabinetLink = link
+                    link.start()
+                }
             }
             nfcEnabled = localNFCEnabled && presentation.readerEnabled
                 && SigningCapabilities.current.canUseLocalNFC && NFCTagReaderSession.readingAvailable
@@ -343,7 +396,8 @@ final class WineRuntimeController: ObservableObject {
                 }
                 if running {
                     let cardTicket = presenting ? (sample.cardTicket ?? 0) : 0
-                    mobileIO.updateCardPrompt(ticket: cardTicket, scanLocally: nfcEnabled)
+                    let autoScanNFC = nfcEnabled && savedAimeCardSuffix == nil && (sample.qrTicket ?? 0) == 0
+                    mobileIO.updateCardPrompt(ticket: cardTicket, scanLocally: autoScanNFC)
                     let readerPage = presentation.readerEnabled && cardTicket > 0 && (sample.qrTicket ?? 0) == 0
                     if phoneReaderPage != readerPage { phoneReaderPage = readerPage }
                     if mobileIO.qrConfigured {
@@ -479,6 +533,8 @@ final class WineRuntimeController: ObservableObject {
             if diagnostics.qrConsumed { report["qrDeliveredToGame"] = true }
             if !diagnostics.frameTiming.isEmpty { report["frameTiming"] = diagnostics.frameTiming }
             if !diagnostics.daemonStatus.isEmpty { report["daemonStatus"] = diagnostics.daemonStatus }
+            if diagnostics.addressSpaceExhausted { report["addressSpaceExhausted"] = true }
+            if diagnostics.compactFEXArena { report["fexArenaMiB"] = 3072 }
             if diagnostics.sawFEXSIGBUS {
                 report["observedRuntimeSignals"] = ["fexJitSIGBUS"]
                 report["runtimeFaultHint"] = "FEX logged a JIT SIGBUS; this alone does not establish the exit cause"
@@ -488,7 +544,10 @@ final class WineRuntimeController: ObservableObject {
                 "renderSize": "\(renderWidth)x\(renderHeight)",
                 "physicalFootprintBytes": String(footprint), "memoryHeadroomBytes": String(diagnostics.headroom),
                 "peakFootprintBytes": String(diagnostics.peakFootprint), "minimumHeadroomBytes": String(diagnostics.minimumHeadroom ?? diagnostics.headroom),
-                "configurationSource": launch.networkSource, "stabilityPreset": stabilityPreset
+                "configurationSource": launch.networkSource, "stabilityPreset": stabilityPreset,
+                "networkProfile.gameHostConfigured": String(!launch.gameAuthHost.isEmpty),
+                "networkProfile.aimeHostConfigured": String(!launch.aimeDBHost.isEmpty),
+                "networkProfile.keychipConfigured": String(launch.network.hasMachineID)
             ]
             support["inputContext"] = diagnostics.inputContext
             for (key, value) in signing { support["signing.\(key)"] = value }
@@ -500,10 +559,13 @@ final class WineRuntimeController: ObservableObject {
             if let error = outcome?.launcherFailure { support["launcherFailure"] = error }
             if legacyCRT { support["compatibilityProfile"] = "vc11-x64-data-imports" }
             if repairedLegacyDaemon { support["relocatedLegacyDaemon"] = "true" }
+            if diagnostics.addressSpaceExhausted { support["addressSpaceExhausted"] = "true" }
+            if diagnostics.compactFEXArena { support["fexArenaMiB"] = "3072" }
             if diagnostics.sawFEXSIGBUS { support["observedRuntimeSignals"] = "fexJitSIGBUS" }
             if selectReady { support["playerSelectReady"] = "true" }
             for (key, value) in diagnostics.networkChecks { support["network.\(key)"] = value }
-            for (key, value) in dnsStatus where key.hasPrefix("chime") { support["dns.\(key)"] = value }
+            // Only export the resolver's fixed categories, not host names or IPs.
+            for (key, value) in dnsStatus { support["dns.\(key)"] = value }
             if !diagnostics.chimeTransport.isEmpty { support["chimeTransport"] = diagnostics.chimeTransport.joined(separator: "; ") }
             if diagnostics.qrConsumed { support["qrDeliveredToGame"] = "true" }
             for (key, value) in diagnostics.frameTiming { support["frameTiming.\(key)"] = value }
@@ -631,10 +693,11 @@ struct WineMetalSurface: UIViewRepresentable {
 final class WineDisplayView: UIView {
     private let viewport = UIView()
     private let surface = UIView()
-    private let metal = CAMetalLayer()
+    private let touchGuide = CAShapeLayer()
     private var renderSize: CGSize = .zero
     private var cropToPlayfield = false
-    private static weak var activeView: WineDisplayView?
+    var gameLayerHost: CALayer { surface.layer }
+    var gameRenderSize: CGSize { renderSize }
     private var playfield = HDDDisplayLayout(bounds: .zero, renderSize: .zero, playfieldOnly: false)
     private var contacts: [ObjectIdentifier: UInt64] = [:]
     private var blockedTouches: Set<ObjectIdentifier> = []
@@ -662,10 +725,11 @@ final class WineDisplayView: UIView {
         viewport.clipsToBounds = true
         addSubview(viewport)
         viewport.addSubview(surface)
-        surface.layer.addSublayer(metal)
-        metal.device = MTLCreateSystemDefaultDevice()
-        metal.pixelFormat = .bgra8Unorm
-        metal.framebufferOnly = true
+        touchGuide.fillColor = UIColor.white.withAlphaComponent(0.06).cgColor
+        touchGuide.strokeColor = UIColor.white.withAlphaComponent(0.40).cgColor
+        touchGuide.lineWidth = 1
+        touchGuide.isHidden = true
+        layer.addSublayer(touchGuide)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
@@ -682,10 +746,7 @@ final class WineDisplayView: UIView {
             setNeedsLayout()
         } else {
             releaseTouches()
-            if Self.activeView === self {
-                nativeWineSetLayer(nil)
-                Self.activeView = nil
-            }
+            WineDisplayRouter.shared.removeLocal(self)
         }
     }
 
@@ -703,13 +764,34 @@ final class WineDisplayView: UIView {
         CATransaction.setDisableActions(true)
         viewport.frame = layout.viewport
         surface.frame = layout.frame
-        metal.frame = surface.bounds
-        if metal.drawableSize != renderSize { metal.drawableSize = renderSize }
+        if !touchGuide.isHidden { layoutTouchGuide() }
+        if window != nil { WineDisplayRouter.shared.updateLocal(self) }
         CATransaction.commit()
-        if window != nil, Self.activeView == nil {
-            Self.activeView = self
-            nativeWineSetLayer(Unmanaged.passUnretained(metal).toOpaque())
+    }
+
+    func showsTouchGuide(_ show: Bool) {
+        guard touchGuide.isHidden == show else { return }
+        touchGuide.isHidden = !show
+        if show { layoutTouchGuide() }
+    }
+
+    private func layoutTouchGuide() {
+        let field = playfield.frame.offsetBy(dx: playfield.viewport.minX, dy: playfield.viewport.minY)
+        let side = min(field.width, field.height)
+        let radius = side * MaimaiTouchMesh.fieldRadiusScale
+        let center = CGPoint(x: field.midX, y: field.maxY - side / 2)
+        let outline = CGMutablePath()
+        outline.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
+                                     width: radius * 2, height: radius * 2))
+        for button in 0..<8 {
+            let angle = (CGFloat(button) - 1.5) * .pi / 4
+            let x = center.x + cos(angle) * radius * 1.105
+            let y = center.y + sin(angle) * radius * 1.105
+            let dot = radius * 0.055
+            outline.addEllipse(in: CGRect(x: x - dot, y: y - dot, width: dot * 2, height: dot * 2))
         }
+        touchGuide.frame = bounds
+        touchGuide.path = outline
     }
 
     func setTouchActive(_ active: Bool, assist: Bool, radiusScale: Double, outerExtension: Double) {
@@ -854,6 +936,8 @@ private struct HDDSessionDiagnostics: Sendable {
     var minimumHeadroom: UInt64?
     var markers: Set<String> = []
     var sawFEXSIGBUS = false
+    var addressSpaceExhausted = false
+    var compactFEXArena = false
     var networkChecks: [String: String] = [:]
     var chimeTransport: [String] = []
     var qrConsumed = false
@@ -880,6 +964,8 @@ private actor HDDSessionMonitor {
     private var startupSnapshot: ContinuousClock.Instant?
     private var tookStartupSnapshot = false
     private var sawFEXSIGBUS = false
+    private var addressSpaceExhausted = false
+    private var compactFEXArena = false
 
     struct Sample: Sendable {
         let frames: UInt64
@@ -933,8 +1019,10 @@ private actor HDDSessionMonitor {
                                                minimumHeadroom: minimumHeadroom)
             report.inputContext = inputContext
             nativeUpdateDebugLog()
-            snapshotWineLog("wine-tail.log", fromStart: false)
+            snapshotWineLog("wine-tail.log", fromStart: false, final: !running)
             report.sawFEXSIGBUS = sawFEXSIGBUS
+            report.addressSpaceExhausted = addressSpaceExhausted
+            report.compactFEXArena = compactFEXArena
             for name in ["touch-ready", "buttons-ready", "reader-initialized", "reader-ready", "card-prompt-ready", "qr-ready"] where MobileGameIO.ready(name, in: ioDirectory) {
                 report.markers.insert(name)
             }
@@ -981,16 +1069,23 @@ private actor HDDSessionMonitor {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func snapshotWineLog(_ name: String, fromStart: Bool) {
+    private func snapshotWineLog(_ name: String, fromStart: Bool, final: Bool = false) {
         guard let input = try? FileHandle(forReadingFrom: wineLog) else { return }
         defer { try? input.close() }
-        let limit = fromStart ? 512 * 1024 : 64 * 1024
+        // The last 64 KiB can be entirely shutdown noise after an allocation fault.
+        let limit = (fromStart ? 512 : final ? 256 : 64) * 1024
         guard let end = try? input.seekToEnd() else { return }
         let offset = fromStart ? 0 : end - min(end, UInt64(limit))
         guard (try? input.seek(toOffset: offset)) != nil, let data = try? input.read(upToCount: limit) else { return }
         try? data.write(to: launch.session.appendingPathComponent(name), options: .atomic)
         if !sawFEXSIGBUS {
             sawFEXSIGBUS = data.range(of: Data("Unhandled JIT SIGBUS".utf8)) != nil
+        }
+        if !addressSpaceExhausted {
+            addressSpaceExhausted = HDDUserDiagnostics.sawRepeatedAddressSpaceExhaustion(in: data)
+        }
+        if !compactFEXArena {
+            compactFEXArena = data.range(of: Data("[airmai-va] compact FEX arena reserved 3072 MiB".utf8)) != nil
         }
     }
 }

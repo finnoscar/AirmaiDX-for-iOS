@@ -17,6 +17,7 @@ struct DeviceJITSetupView: View {
     @State private var vpnOpenFailed = false
     var launchContinuation: (() -> Void)?
     var showLaunchFailure = false
+    var vpnIssue: ExternalJITVPN.Connection?
 
     private var method: JITMethod {
         launchContinuation == nil ? .builtIn : model.configuration.jit.method
@@ -35,7 +36,9 @@ struct DeviceJITSetupView: View {
                 }
                 if launchContinuation != nil {
                     Section {
-                        Text("首次使用需要设备配对。以后启动游戏时会自动准备 JIT。")
+                        if method == .builtIn && !jit.hasPairing {
+                            Text("首次使用需要设备配对。以后启动游戏时会自动准备 JIT。")
+                        }
                         DisclosureGroup("其他 JIT 方式") {
                             Picker("JIT 准备方式", selection: $model.configuration.jit.method) {
                                 Text(JITMethod.builtIn.displayName).tag(JITMethod.builtIn)
@@ -137,6 +140,17 @@ struct DeviceJITSetupView: View {
 
     private var localDevVPNSection: some View {
         Section("LocalDevVPN") {
+            if vpnIssue == .remotePairingPortUnavailable {
+                Label("VPN 可用，iOS 调试服务未响应", systemImage: "exclamationmark.circle")
+                Text("请保持 Wi-Fi 和 LocalDevVPN 连接。如果开启了蜂窝数据，先暂时关闭再重试。若仍失败，请确认系统的开发者模式已开启。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if vpnIssue == .debugPortUnavailable {
+                Label("本机调试端口未响应", systemImage: "exclamationmark.circle")
+                Text("即使 LocalDevVPN 显示已连接，调试端口也可能暂时不可用。请确认 AirmaiDX 的本地网络权限已开启，连接 Wi-Fi 后再试。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if vpnIssue == .noTunnel {
+                Label("未检测到 LocalDevVPN 的调试路由", systemImage: "exclamationmark.circle")
+            }
             if vpnCanOpen {
                 Button("打开 LocalDevVPN", systemImage: "arrow.up.forward.app") {
                     openURL(ExternalJITVPN.connectURL) { accepted in vpnOpenFailed = !accepted }
@@ -150,7 +164,9 @@ struct DeviceJITSetupView: View {
                 Text("无法打开 LocalDevVPN。请从主屏幕手动打开。")
                     .foregroundStyle(.secondary)
             }
-            Text("打开 LocalDevVPN 并连接，然后返回这里完成设备配对。启动游戏时请保持 VPN 连接。")
+            if vpnIssue == nil && !jit.hasPairing {
+                Text("打开 LocalDevVPN 并连接，然后返回这里完成设备配对。启动游戏时请保持 VPN 连接。")
+            }
             DisclosureGroup("LocalDevVPN 连不上？") {
                 Text("检查 Wi-Fi 与 AirmaiDX 的本地网络权限。如果正在使用其他 VPN，请先断开它，再连接 LocalDevVPN。请保留 LocalDevVPN 的默认网络设置。")
                 Text("如果 App Store 显示此 App 在当前地区不可用，请先确认你的 Apple ID 所用的 App Store 地区。")

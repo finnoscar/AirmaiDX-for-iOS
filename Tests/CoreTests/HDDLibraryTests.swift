@@ -129,6 +129,18 @@ final class HDDLibraryTests: XCTestCase {
         XCTAssertFalse(HDDLaunchPreparation.requiresLowerMemoryPreset(report))
     }
 
+    func testAddressSpaceRecoveryWithPhysicalMemoryStillAvailable() {
+        var report: [String: Any] = ["stabilityPreset": "compact", "running": false, "frames": UInt64(676),
+                                     "windowsExitCode": "0xC0000005", "exitCode": Int32(1),
+                                     "host": ["minimumHeadroomBytes": UInt64(2_694_081_568)]]
+        XCTAssertFalse(HDDLaunchPreparation.requiresLowerMemoryPreset(report))
+        report["addressSpaceExhausted"] = true
+        XCTAssertTrue(HDDLaunchPreparation.requiresLowerMemoryPreset(report))
+        report["windowsExitCode"] = "0x00000000"
+        report["exitCode"] = Int32(0)
+        XCTAssertFalse(HDDLaunchPreparation.requiresLowerMemoryPreset(report))
+    }
+
     func testLargePEHeaderAndUnityMetadataAreRecognized() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -371,7 +383,7 @@ final class HDDLibraryTests: XCTestCase {
         let library = HDDLibrary(root: root.appendingPathComponent("Library"))
         let runtime = root.appendingPathComponent("Runtime")
         let preparation = HDDLaunchPreparation(library: library, runtimeRoot: runtime)
-        let firstID = "A100-12345678901", secondID = "A100-12345678902"
+        let firstID = "A123-10000000001", secondID = "A123-10000000002"
         func settings(_ id: String, enabled: Int = 1) -> String {
             "[DNS]\nDefault=play.example.net\nAimeDB=aime.example.net\n[KeyChip]\nGameID=SDEZ\nID=\(id)\nenable=\(enabled)\n"
         }
@@ -414,7 +426,7 @@ final class HDDLibraryTests: XCTestCase {
         defer { try? fm.removeItem(at: root) }
         let source = root.appendingPathComponent("Source")
         let package = try fixture(at: source)
-        let original = "[DNS]\nDefault=play.example.net\n[Keychip]\nID=A100-12345678902\nenable=0\n"
+        let original = "[DNS]\nDefault=play.example.net\n[Keychip]\nID=A123-10000000002\nenable=0\n"
         try original.write(to: package.appendingPathComponent("segatools.ini"), atomically: true, encoding: .utf8)
         let library = HDDLibrary(root: root.appendingPathComponent("Library"))
         let game = try library.importCopy(from: source)
@@ -424,7 +436,7 @@ final class HDDLibraryTests: XCTestCase {
         try fm.createDirectory(at: session, withIntermediateDirectories: true)
         try original.write(to: session.appendingPathComponent("segatools.ini.before"), atomically: true, encoding: .utf8)
         let managed = URL(fileURLWithPath: game.packagePath).appendingPathComponent("segatools.ini")
-        let contaminated = "[DNS]\nDefault=wrong.example.net\nStartup=wrong.example.net\n[KeyChip]\nID=A100-12345678901\nenable=1\n[gfx]\nwindowed=1\n"
+        let contaminated = "[DNS]\nDefault=wrong.example.net\nStartup=wrong.example.net\n[KeyChip]\nID=A123-10000000001\nenable=1\n[gfx]\nwindowed=1\n"
         try contaminated.write(to: managed, atomically: true, encoding: .utf8)
         let preparation = HDDLaunchPreparation(library: library, runtimeRoot: runtime)
         XCTAssertEqual(preparation.importedSegatools(for: game.id), original)
@@ -432,7 +444,7 @@ final class HDDLibraryTests: XCTestCase {
         let doc = SettingsDocument(text: try String(contentsOf: managed, encoding: .utf16))
         XCTAssertEqual(launch.network.gameHost, "play.example.net")
         XCTAssertFalse(launch.network.hasMachineID)
-        XCTAssertEqual(doc.value(section: "keychip", key: "id"), "A100-12345678902")
+        XCTAssertEqual(doc.value(section: "keychip", key: "id"), "A123-10000000002")
         XCTAssertEqual(doc.value(section: "keychip", key: "enable"), "0")
         XCTAssertEqual(doc.value(section: "gfx", key: "windowed"), "1")
         XCTAssertEqual(preparation.importedSegatools(for: game.id), original)
@@ -444,7 +456,7 @@ final class HDDLibraryTests: XCTestCase {
         network.enabled = true
         network.defaultHost = "GAME.EXAMPLE.NET."
         network.aimeDBHost = "aime.example.net"
-        network.keychipID = "A100-12345678901"
+        network.keychipID = "A123-10000000001"
         XCTAssertEqual(HDDNetworkProfile.apply(network, to: &document), "manual")
         let profile = HDDNetworkProfile(document)
         XCTAssertEqual(profile.gameHost, "game.example.net")
@@ -452,17 +464,79 @@ final class HDDLibraryTests: XCTestCase {
         XCTAssertTrue(profile.hasMachineID)
     }
 
+    func testLaunchAndManualServerSwitchUseFirstWindowsINIEntries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("Source")
+        let package = try fixture(at: source)
+        let ini = package.appendingPathComponent("segatools.ini")
+        let original = """
+        [ DNS ]
+        Default=play.example.net
+        ;[Disabled]
+        AimeDB=card.example.net
+        aimEDB=stale.example.net
+        [dns]
+        AimeDB=other.example.net
+        [KeyChip]
+        Enable=0
+        Enable=1
+        ID=A123-10000000001
+        ID=A123-10000000002
+        """
+        try original.write(to: ini, atomically: true, encoding: .utf8)
+        let library = HDDLibrary(root: root.appendingPathComponent("Library"))
+        let game = try library.importCopy(from: source)
+        let preparation = HDDLaunchPreparation(library: library, runtimeRoot: root.appendingPathComponent("Runtime"))
+        func prepare(_ configuration: AirmaiConfiguration) throws -> (HDDNetworkProfile, String) {
+            let launch = try preparation.prepare(id: game.id, configuration: configuration)
+            let path = launch.package.appendingPathComponent("segatools.ini")
+            return (launch.network, try String(contentsOf: path, encoding: .utf16))
+        }
+
+        let (automatic, _) = try prepare(.init())
+        XCTAssertEqual(automatic.gameHost, "play.example.net")
+        XCTAssertEqual(automatic.aimeHost, "card.example.net")
+        XCTAssertFalse(automatic.hasMachineID)
+
+        var manual = AirmaiConfiguration()
+        manual.network.enabled = true
+        manual.network.defaultHost = "play.manual.example.net"
+        manual.network.aimeDBHost = "card.manual.example.net"
+        manual.network.keychipID = "A123-10000000003"
+        let (applied, effectiveINI) = try prepare(manual)
+        XCTAssertEqual(applied.gameHost, "play.manual.example.net")
+        XCTAssertEqual(applied.aimeHost, "card.manual.example.net")
+        XCTAssertEqual(applied.maskedMachineID, "••••0003")
+        XCTAssertTrue(effectiveINI.contains("AimeDB = card.manual.example.net\naimEDB=stale.example.net"))
+
+        let (restored, _) = try prepare(.init())
+        XCTAssertEqual(restored.gameHost, "play.example.net")
+        XCTAssertEqual(restored.aimeHost, "card.example.net")
+        XCTAssertFalse(restored.hasMachineID)
+        XCTAssertEqual(try String(contentsOf: ini, encoding: .utf8), original)
+    }
+
+    func testNetworkRestoreKeepsTheDifferenceBetweenMissingAndBlankEndpoints() {
+        let imported = "[DNS]\nDefault=play.example.net\nAimeDB=\n"
+        let managed = "[DNS]\nDefault=manual.example.net\nStartup=old.example.net\nStartup=stale.example.net\nAimeDB=old.example.net\n"
+        let restored = HDDNetworkProfile.restoringImportedSettings(in: managed, from: imported)
+        let profile = HDDNetworkProfile(SettingsDocument(text: restored))
+        XCTAssertEqual(profile.gameHost, "play.example.net")
+        XCTAssertTrue(profile.aimeHost.isEmpty)
+    }
+
     func testLaunchGuideCanSupplyOnlyTheKeyChipWithoutReplacingHDDServers() throws {
         let text = "[DNS]\nDefault=default.example.net\nStartup=boot.example.net\nAimeDB=card.example.net\n"
         var document = SettingsDocument(text: text)
         let profile = HDDNetworkProfile(document)
         var other = NetworkSettings()
-        other.keychipID = "A100-12345678901" // Previously entered, but not active for this HDD.
+        other.keychipID = "A123-10000000001" // Previously entered, but not active for this HDD.
         var draft = try XCTUnwrap(profile.launchSetup(for: other))
         XCTAssertEqual(draft.keychipID, "")
         XCTAssertEqual(draft.useHDDServerAddresses, true)
         XCTAssertTrue(profile.canLaunchWithCurrentSettings(other))
-        draft.keychipID = "A100-12345678902"
+        draft.keychipID = "A123-10000000002"
         XCTAssertNoThrow(try draft.validateManualFields())
         XCTAssertEqual(HDDNetworkProfile.apply(draft, to: &document), "manual")
         XCTAssertEqual(document.value(section: "dns", key: "default"), "default.example.net")

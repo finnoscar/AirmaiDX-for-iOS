@@ -34,7 +34,12 @@ struct ConfigurationView: View {
     var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                if focus == nil || focus == .display { renderPanel }
+                if focus == nil || focus == .display {
+                    RuntimePanel("外接显示器", symbol: "display.2") {
+                        ExternalOutputSettings(settings: $model.configuration.render, onSave: model.saveRuntimePreferences)
+                    }
+                    renderPanel
+                }
                 if focus == nil || focus == .input { cabinetPanel }
                 if focus == nil || focus == .machine {
                     networkPanel
@@ -61,9 +66,6 @@ struct ConfigurationView: View {
 
     private var renderPanel: some View {
         RuntimePanel("显示与性能", symbol: "display") {
-            Picker("显示位置", selection: $model.configuration.render.target) {
-                ForEach(DisplayTarget.allCases, id: \.self) { Text($0.displayName).tag($0) }
-            }
             Picker("Duo 布局", selection: $model.configuration.render.duoLayout) {
                 ForEach(DuoLayoutMode.allCases, id: \.self) { Text($0.displayName).tag($0) }
             }
@@ -113,8 +115,11 @@ struct ConfigurationView: View {
 
     private var cabinetPanel: some View {
         RuntimePanel("输入与手台", symbol: "gamecontroller") {
-            Toggle("HDX", isOn: $model.configuration.cabinet.hdxEnabled)
-            Toggle("ADX", isOn: $model.configuration.cabinet.adxEnabled)
+            NavigationLink {
+                CabinetKeyboardView()
+            } label: {
+                Label("手台键盘", systemImage: "keyboard")
+            }
             Toggle("触控输入", isOn: $model.configuration.cabinet.touchEnabled)
             Toggle(isOn: $touchAssist) {
                 Text("触控辅助")
@@ -135,7 +140,6 @@ struct ConfigurationView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .disabled(!model.configuration.cabinet.touchEnabled)
-            Toggle("灯光输出", isOn: $model.configuration.cabinet.ledEnabled)
             Toggle("实体读卡器", isOn: $model.configuration.cabinet.cardReaderEnabled)
             if SigningCapabilities.current.canUseLocalNFC {
                 Toggle("本机 NFC 刷卡", isOn: $model.configuration.cabinet.coreNFCEnabled)
@@ -145,7 +149,6 @@ struct ConfigurationView: View {
             } label: {
                 Label("iPhone 读卡器", systemImage: "iphone.radiowaves.left.and.right")
             }
-            Toggle("键盘后备输入", isOn: $model.configuration.cabinet.keyboardFallback)
             Toggle("虚拟触摸面板", isOn: $model.configuration.cabinet.dummyTouchPanel)
             VStack(alignment: .leading, spacing: 8) {
                 LabeledContent("触控灵敏度", value: model.configuration.cabinet.touchSensitivity.formatted(.percent.precision(.fractionLength(0))))
@@ -282,24 +285,12 @@ struct ConfigurationView: View {
     }
 }
 
-private extension DisplayMode {
+extension DisplayMode {
     var displayName: LocalizedStringResource {
         switch self {
         case .fit: "完整显示"
         case .fill: "填满屏幕"
         case .stretch: "拉伸填满"
-        }
-    }
-}
-
-private extension DisplayTarget {
-    var displayName: LocalizedStringResource {
-        switch self {
-        case .automatic: "自动选择"
-        case .device: "本机屏幕"
-        case .external: "外接屏幕"
-        case .duoPrimary: "Duo 主屏"
-        case .duoCompanion: "Duo 副屏"
         }
     }
 }

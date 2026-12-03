@@ -50,6 +50,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_remotepairing-pairable-host._tcp</string>
+		<string>_remotepairing._tcp</string>
 		<string>_airmai-card._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
@@ -60,6 +61,18 @@
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>AirmaiDX External Display</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).WineExternalDisplayScene</string>
+				</dict>
+			</array>
+		</dict>
 	</dict>
 	<key>UIFileSharingEnabled</key>
 	<true/>

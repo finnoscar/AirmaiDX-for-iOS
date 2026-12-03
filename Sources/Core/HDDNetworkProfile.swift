@@ -7,15 +7,14 @@ public struct HDDNetworkProfile: Sendable {
     private let keychip: String
 
     public init(_ document: SettingsDocument) {
-        let fallback = Self.hostname(document.value(section: "dns", key: "default"))
+        let fallback = document.windowsINIValue(section: "dns", key: "default") ?? ""
         func endpoint(_ key: String) -> String {
-            let value = document.value(section: "dns", key: key)
-            return value.isEmpty ? fallback : Self.hostname(value)
+            Self.hostname(document.windowsINIValue(section: "dns", key: key) ?? fallback)
         }
         gameHost = endpoint("startup")
         aimeHost = endpoint("AimeDB")
-        let enabled = !["0", "false"].contains(document.value(section: "keychip", key: "enable").lowercased())
-        keychip = enabled ? document.value(section: "keychip", key: "id") : ""
+        let enabled = !["0", "false"].contains(document.windowsINIValue(section: "keychip", key: "enable")?.lowercased() ?? "")
+        keychip = enabled ? document.windowsINIValue(section: "keychip", key: "id") ?? "" : ""
     }
 
     public var hasMachineID: Bool { Self.validMachineID(keychip) }
@@ -59,16 +58,8 @@ public struct HDDNetworkProfile: Sendable {
         let source = SettingsDocument(text: imported)
         for (section, keys) in [("dns", ["default", "startup", "aimeDB"]), ("keychip", ["enable", "id", "gameID"])] {
             for key in keys {
-                let value = source.value(section: section, key: key)
-                let entries = document.sections.filter { $0.name.lowercased() == section }.flatMap(\.entries)
-                    .filter { !$0.commented && $0.key.caseInsensitiveCompare(key) == .orderedSame }
-                if !entries.isEmpty {
-                    for entry in entries where entry.displayValue != value || value.isEmpty {
-                        document.set(entry, value: value, active: !value.isEmpty)
-                    }
-                } else if !value.isEmpty {
-                    document.set(section: section, key: key, value: value)
-                }
+                let value = source.windowsINIValue(section: section, key: key)
+                document.setWindowsINIValue(section: section, key: key, value: value)
             }
         }
         return document.text
@@ -94,22 +85,22 @@ public struct HDDNetworkProfile: Sendable {
     static func apply(_ settings: NetworkSettings, to document: inout SettingsDocument) -> String {
         if settings.enabled {
             if settings.useHDDServerAddresses == true {
-                document.set(section: "keychip", key: "id", value: settings.keychipID)
-                document.set(section: "keychip", key: "enable", value: "1")
+                document.setWindowsINIValue(section: "keychip", key: "id", value: settings.keychipID)
+                document.setWindowsINIValue(section: "keychip", key: "enable", value: "1")
                 return "manual"
             }
             let previous = Self(document)
             let replacement = hostname(settings.defaultHost)
-            document.set(section: "dns", key: "default", value: replacement)
-            document.set(section: "dns", key: "AimeDB", value: hostname(settings.aimeDBHost))
+            document.setWindowsINIValue(section: "dns", key: "default", value: replacement)
+            document.setWindowsINIValue(section: "dns", key: "AimeDB", value: hostname(settings.aimeDBHost))
             // A package may pin Startup independently of Default. A manual switch to another
             // route must not leave authentication targeting the imported service.
-            if !document.value(section: "dns", key: "startup").isEmpty &&
+            if document.windowsINIValue(section: "dns", key: "startup") != nil &&
                 (previous.gameHost != replacement || previous.aimeHost != hostname(settings.aimeDBHost)) {
-                document.set(section: "dns", key: "startup", value: replacement)
+                document.setWindowsINIValue(section: "dns", key: "startup", value: replacement)
             }
-            document.set(section: "keychip", key: "id", value: settings.keychipID)
-            document.set(section: "keychip", key: "enable", value: "1")
+            document.setWindowsINIValue(section: "keychip", key: "id", value: settings.keychipID)
+            document.setWindowsINIValue(section: "keychip", key: "enable", value: "1")
             return "manual"
         }
         return "package"

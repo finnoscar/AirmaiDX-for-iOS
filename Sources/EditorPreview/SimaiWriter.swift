@@ -1,5 +1,5 @@
 // Shared source: airmai-editor/AirmaiEditor/Core/SimaiWriter.swift
-// SHA256: 33dcb928841f4744bb76d92ae4cd1cafc4468f11ff526343c7f84b3581851252
+// SHA256: 2d186e84683d73e9ac7b516f323115ea2c0d59516009df02663a2a0b70578e73
 import Foundation
 
 enum SimaiWriter {
@@ -38,19 +38,21 @@ enum SimaiWriter {
                     let begin=n.beat+n.slideDelay+n.duration*path.startFraction
                     let end=begin+n.duration*path.durationFraction
                     let delay=number(d.seconds(at:begin)-d.seconds(at:n.beat))
-                    let seconds=d.seconds(at:end)-d.seconds(at:begin)
+                    let totalSeconds=d.seconds(at:end)-d.seconds(at:begin)
                     let chain=path.segments.enumerated().map {j,segment in
                         let end=(n.lane-1+segment.endOffset+8)%8+1
                         let changed=i==0 && j==path.segments.count-1 ? n.slideEnd : end
                         let symbol=shape(segment.shape,startingAt:start);start=changed
                         let route=symbol+(segment.viaOffset.map{String((n.lane-1+$0+8)%8+1)} ?? "")+String(changed)
-                        if path.segments.count==1 {return route+"[\(delay)##\(number(seconds))]"}
-                        // The shared parser consumes the next bracket after
-                        // each operator. A suffix-only bracket would swallow
-                        // subsequent segments. Beat ratios also avoid applying
-                        // its 50ms *per-segment* seconds clamp to fast chains.
-                        let beats=seconds*d.bpm(at:n.beat)/60/Double(path.segments.count)
-                        return route+"[\(delay)##4:\(number(beats))]"
+                        // AstroDX's bundled SimaiSharp rejects fractional beat
+                        // ratios such as `4:0.25` in a chained segment. Keep
+                        // the intermediate segments as topology only and put
+                        // one explicit seconds declaration on the final
+                        // segment. This is accepted by both parsers and keeps
+                        // the whole path duration intact, including fast chains.
+                        return j == path.segments.count - 1
+                            ? route+"[\(delay)##\(number(totalSeconds))]"
+                            : route
                     }.joined()
                     return chain+(path.isBreak ? "b" : "")
                 }.joined(separator:"*")

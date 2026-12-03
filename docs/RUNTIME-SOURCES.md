@@ -1,9 +1,9 @@
-# Runtime sources for AirmaiDX 0.1.0 (Build 17)
+# Runtime sources for AirmaiDX 0.1.0 (Build 26)
 
 This source snapshot corresponds to the Personal / LocalDevVPN release
-`AirmaiDX-0.1.0-build17-LocalDevVPN-SelfSign.ipa`.
+`AirmaiDX-0.1.0-build26-LocalDevVPN-SelfSign.ipa`.
 
-SHA-256: `2c83f9d3fac9b1d3258108810a1bc8ea894c1f847bbbf8ac03518f84f3b8ad07`.
+SHA-256: `d0baae167f90de65a318f30edd9c9516f498915b03696490accab221ae0ba353`.
 
 The Swift, native bridge, Rust, JavaScript and Windows-side adapter sources
 are in [Sources](../Sources), [Resources/JIT](../Resources/JIT) and

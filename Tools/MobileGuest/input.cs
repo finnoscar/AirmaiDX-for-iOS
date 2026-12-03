@@ -11,7 +11,8 @@ public sealed class AirmaiMobileInput : MelonMod {
     const string Root = @"C:\AirmaiMobile\";
     const int Bits = 42;
     static readonly int[] map = new int[34];
-    static readonly byte[] packet = new byte[64], edges = new byte[Bits];
+    const int CabinetBits = 35;
+    static readonly byte[] packet = new byte[72 + CabinetBits], edges = new byte[Bits], cabinetEdges = new byte[CabinetBits];
     static FieldInfo playerField;
     static FieldInfo selectField;
     static Delegate button, aux;
@@ -73,13 +74,14 @@ public sealed class AirmaiMobileInput : MelonMod {
         AirmaiUpdateTiming.Sample();
         AirmaiNetworkStatus.Sample();
         AirmaiInputContext.Publish();
+        AirmaiMobileLED.Sample();
         if (!initialized) return;
         if (!failed && (!auxReady || button == null) && DateTime.UtcNow >= nextRegistration) {
             nextRegistration = DateTime.UtcNow.AddSeconds(1);
             RegisterButtons();
         }
-        ulong semantic = Sample();
-        ulong wire = 0;
+        ulong wire;
+        ulong semantic = Sample(out wire);
         for (int i = 0; i < 34; ++i) {
             int logical = i <= 16 ? i : i - 1;
             if ((semantic & (1UL << logical)) != 0) wire |= 1UL << map[i];
@@ -88,10 +90,17 @@ public sealed class AirmaiMobileInput : MelonMod {
         Interlocked.Exchange(ref guestButtons, (long)(semantic >> 33) & 0x1ff);
     }
 
-    static ulong Sample() {
+    public override void OnApplicationQuit() { AirmaiMobileLED.Stop(); }
+
+    static ulong Sample(out ulong physical) {
+        physical = 0;
         try {
+            int length;
             using (var file = new FileStream(Root + "touch", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
-                if (file.Length != packet.Length || file.Read(packet, 0, packet.Length) != packet.Length) return 0;
+                long size = file.Length;
+                if (size != packet.Length && size != 64) return 0;
+                length = (int)size;
+                if (file.Read(packet, 0, length) != length) return 0;
             }
             long now = (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000;
             long age = now - BitConverter.ToInt64(packet, 4);
@@ -102,6 +111,16 @@ public sealed class AirmaiMobileInput : MelonMod {
                 byte current = packet[21 + i];
                 if (baseline && epoch == generation && current != edges[i]) result |= 1UL << i;
                 edges[i] = current;
+            }
+            if (length == packet.Length) {
+                // Hardware already uses the raw bit order expected by the Mac
+                // TouchStatusProvider. Keep C1 and C2 as distinct electrodes.
+                physical = BitConverter.ToUInt64(packet, 64) & ((1UL << CabinetBits) - 1);
+                for (int i = 0; i < CabinetBits; ++i) {
+                    byte current = packet[72 + i];
+                    if (baseline && epoch == generation && current != cabinetEdges[i]) physical |= 1UL << i;
+                    cabinetEdges[i] = current;
+                }
             }
             baseline = true; generation = epoch;
             return result;

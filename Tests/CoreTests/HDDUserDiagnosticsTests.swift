@@ -13,6 +13,13 @@ final class HDDUserDiagnosticsTests: XCTestCase {
                        ["ready": "False", "occurred": "True", "number": "4102", "subNumber": "0"])
     }
 
+    func testAddressSpaceExhaustionRequiresRepeatedNativeMapFailures() {
+        let otherNoise = "E 40 Unhandled JIT SIGBUS\n[alloc-fail] status=c0000017"
+        let failedScan = "\n[mmap-place] ml1027 NO GAP FITS size=0x404000 after 73575 regions"
+        XCTAssertFalse(HDDUserDiagnostics.sawRepeatedAddressSpaceExhaustion(in: Data((otherNoise + failedScan).utf8)))
+        XCTAssertTrue(HDDUserDiagnostics.sawRepeatedAddressSpaceExhaustion(in: Data((otherNoise + failedScan + failedScan).utf8)))
+    }
+
     func testFailureDetailsKeepKnownFilesButNeverSourcePathsOrErrorMessages() {
         XCTAssertEqual(HDDUserDiagnostics.failure(HDDLaunchError.missingFile("vfs.amfs")), ["reason": "missingFile", "requiredItem": "vfs.amfs"])
         XCTAssertEqual(HDDUserDiagnostics.failure(HDDLaunchError.missingFile("/private/game/Sinmai.exe")), ["reason": "missingFile"])

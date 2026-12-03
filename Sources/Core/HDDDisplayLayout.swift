@@ -36,3 +36,34 @@ public struct HDDGameWindowLayout: Equatable, Sendable {
             && size.width - Self.sideControlsWidth >= size.height
     }
 }
+
+public enum ExternalDisplayRotation: Int, Codable, CaseIterable, Sendable {
+    case automatic = -1
+    case upright = 0
+    case clockwise = 1
+    case upsideDown = 2
+    case counterclockwise = 3
+}
+
+public struct HDDExternalDisplayLayout: Equatable, Sendable {
+    public let size: CGSize
+    public let quarterTurns: Int
+
+    public init(output: CGSize, render: CGSize, rotation: ExternalDisplayRotation, fit: DisplayMode) {
+        quarterTurns = rotation == .automatic ? (output.width > output.height && render.height > render.width ? 1 : 0)
+            : rotation.rawValue
+        guard output.width > 0, output.height > 0, render.width > 0, render.height > 0 else {
+            size = .zero
+            return
+        }
+        let available = quarterTurns.isMultiple(of: 2) ? output : CGSize(width: output.height, height: output.width)
+        if fit == .stretch {
+            size = available
+        } else {
+            let x = available.width / render.width
+            let y = available.height / render.height
+            let scale = fit == .fill ? max(x, y) : min(x, y)
+            size = CGSize(width: render.width * scale, height: render.height * scale)
+        }
+    }
+}

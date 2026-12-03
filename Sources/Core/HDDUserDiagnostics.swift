@@ -44,6 +44,14 @@ public struct HDDUserDiagnostics: Codable, Sendable {
         }
     }
 
+    public static func sawRepeatedAddressSpaceExhaustion(in wineLog: Data) -> Bool {
+        // A single refused allocation may be retried successfully. Require
+        // two full map scans, not a generic ENOMEM or a JIT signal.
+        let marker = Data("\n[mmap-place] ml1027 NO GAP FITS size=".utf8)
+        guard let first = wineLog.range(of: marker) else { return false }
+        return wineLog.range(of: marker, in: first.upperBound..<wineLog.endIndex) != nil
+    }
+
     public static func failure(_ error: Error) -> [String: String] {
         let files: Set = ["Sinmai.exe", "Sinmai_Data", "UnityPlayer.dll", "amdaemon.exe", "inject.exe", "mai2hook.dll", "segatools.ini", "mai2.ini", "config_common.json", "config_client.json", "config_server.json", "vfs.amfs", "vfs.appdata", "vfs.option", "AirmaiGameLauncher.exe"]
         func detail(_ reason: String, _ item: String? = nil) -> [String: String] {

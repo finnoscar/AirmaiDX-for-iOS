@@ -1,5 +1,5 @@
 // Shared source: airmai-editor/AirmaiEditor/Core/ChartFolderImport.swift
-// SHA256: 8b34564748c2be18832f0453e6c35a954d8e31e068f8d73827b5f78596b3b40b
+// SHA256: 81209b038fcc1cc0ac278fb955bed50ca3331b089c96de21d5fe49d8782f2941
 import Foundation
 
 enum MaidataFields {

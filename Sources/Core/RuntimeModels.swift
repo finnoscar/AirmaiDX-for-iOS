@@ -49,6 +49,8 @@ public struct RenderSettings: Codable, Equatable, Sendable {
     public var verticalSync = true
     public var renderScale = 1.0
     public var target: DisplayTarget = .automatic
+    public var externalRotation: ExternalDisplayRotation?
+    public var externalFit: DisplayMode?
     public var duoLayout: DuoLayoutMode = .automatic
     public var fullScreen = true
     public var preserveAspectRatio = true
@@ -101,6 +103,7 @@ public struct CabinetSettings: Codable, Equatable, Sendable {
     public var cardReaderEnabled = true
     public var coreNFCEnabled = true
     public var keyboardFallback = true
+    public var keyboardMap: CabinetKeyMap?
     public var dummyTouchPanel = false
     public var touchSensitivity = 1.0
     public init() {}
@@ -291,6 +294,44 @@ public struct SettingsDocument: Sendable {
         sections.filter { !$0.commented && $0.name.caseInsensitiveCompare(section) == .orderedSame }
             .flatMap(\.entries).last { !$0.commented && $0.key.caseInsensitiveCompare(key) == .orderedSame }?.displayValue ?? ""
     }
+
+    // GetPrivateProfileString uses the first section and the first key in it.
+    // The editor still keeps all occurrences, including commented headings.
+    private func windowsINISection(_ name: String) -> (entries: [Entry], nextLine: Int?)? {
+        let parsed = sections
+        guard let start = parsed.firstIndex(where: {
+            !$0.commented && $0.name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame
+        }) else { return nil }
+        let end = parsed[(start + 1)...].firstIndex { !$0.commented } ?? parsed.endIndex
+        return (parsed[start..<end].flatMap(\.entries), end < parsed.endIndex ? parsed[end].line : nil)
+    }
+
+    func windowsINIValue(section: String, key: String) -> String? {
+        windowsINISection(section)?.entries.first {
+            !$0.commented && $0.key.caseInsensitiveCompare(key) == .orderedSame
+        }?.displayValue
+    }
+
+    mutating func setWindowsINIValue(section: String, key: String, value: String?) {
+        guard value?.rangeOfCharacter(from: .newlines) == nil else { return }
+        guard let group = windowsINISection(section) else {
+            if let value { set(section: section, key: key, value: value) }
+            return
+        }
+        let entries = group.entries.filter { !$0.commented && $0.key.caseInsensitiveCompare(key) == .orderedSame }
+        if let value {
+            if let first = entries.first {
+                if first.displayValue != value { set(first, value: value) }
+            } else {
+                let line = group.nextLine ?? (lines.last == "" ? lines.count - 1 : lines.count)
+                lines.insert(key + " = " + value, at: line)
+            }
+        } else {
+            // Removing the first entry must not make the next duplicate active.
+            for entry in entries { set(entry, value: entry.value, active: false) }
+        }
+    }
+
     public mutating func setSectionEnabled(_ section: Section, enabled: Bool) {
         guard section.line >= 0, section.name != "General" else { return }
         if section.commented, lines.indices.contains(section.line) {

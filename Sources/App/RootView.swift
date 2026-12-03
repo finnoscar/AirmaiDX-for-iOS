@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case library
@@ -51,12 +52,20 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var jit: LocalJITController
+    @EnvironmentObject private var runtime: WineRuntimeController
     @AppStorage("didOfferLocalDevVPN") private var didOfferLocalDevVPN = false
     @State private var selection: AppSection? = .library
     @State private var showingVPNDownload = false
+    @State private var showingHDDPicker = false
+
+    private var canManageHDD: Bool {
+        !model.managingHDD && !runtime.running && !runtime.starting && !jit.busy
+    }
 
     var body: some View {
-        Group {
+        ZStack {
             if horizontalSizeClass == .regular {
                 iPadLayout
             } else {
@@ -64,10 +73,16 @@ struct RootView: View {
             }
         }
         .tint(.cyan)
+        .fileImporter(isPresented: $showingHDDPicker, allowedContentTypes: [.folder],
+                      allowsMultipleSelection: false) { result in
+            model.handleHDDSelection(result, canImport: canManageHDD)
+        } onCancellation: {
+            model.cancelHDDSelection()
+        }
         .localDevVPNDownloadPrompt(isPresented: $showingVPNDownload)
         .onChange(of: scenePhase, initial: true) {
             #if !targetEnvironment(simulator)
-            guard scenePhase == .active, !JITLocalTunnel.isBundled,
+            guard scenePhase == .active, !JITLocalTunnel.isBundled, !jit.hasPairing, !runtime.poolReady,
                   !didOfferLocalDevVPN, !ExternalJITVPN.isInstalled else { return }
             #if DEBUG
             let environment = ProcessInfo.processInfo.environment
@@ -77,6 +92,12 @@ struct RootView: View {
             showingVPNDownload = true
             #endif
         }
+    }
+
+    private func chooseHDD() {
+        guard canManageHDD, !showingHDDPicker else { return }
+        model.beginHDDSelection()
+        showingHDDPicker = true
     }
 
     private var iPadLayout: some View {
@@ -108,7 +129,7 @@ struct RootView: View {
 
     private var iPhoneLayout: some View {
         TabView {
-            NavigationStack { LibraryView() }
+            NavigationStack { LibraryView(canManage: canManageHDD, chooseHDD: chooseHDD) }
                 .tabItem { Label(AppSection.library.tabTitle, systemImage: AppSection.library.symbol) }
             NavigationStack { ConfigurationView(focus: .machine) }
                 .tabItem { Label(AppSection.machine.tabTitle, systemImage: AppSection.machine.symbol) }
@@ -129,7 +150,7 @@ struct RootView: View {
     @ViewBuilder
     private func destination(_ section: AppSection) -> some View {
         switch section {
-        case .library: LibraryView()
+        case .library: LibraryView(canManage: canManageHDD, chooseHDD: chooseHDD)
         case .machine: ConfigurationView(focus: .machine)
         case .display: ConfigurationView(focus: .display)
         case .input: InputView()

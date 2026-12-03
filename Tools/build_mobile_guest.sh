@@ -11,5 +11,6 @@ mingw="$root/Engine/Madeira/toolchains/llvm-mingw-20260421-ucrt-macos-universal/
 "$sdk/dotnet" "$csc" -nologo -target:library -nostdlib+ -optimize+ "-out:$out/AirmaiMobileInput.dll" \
     "-r:$managed/mscorlib.dll" "-r:$managed/System.dll" "-r:$loader/MelonLoader.dll" "-r:$loader/0Harmony.dll" \
     "$root/Tools/MobileGuest/input.cs" "$root/Tools/MobileGuest/card_prompt.cs" "$root/Tools/MobileGuest/network_status.cs" \
-    "$root/Tools/MobileGuest/qr_camera.cs"
+    "$root/Tools/MobileGuest/qr_camera.cs" "$root/Tools/MobileGuest/cabinet_led.cs"
+if [[ "${2:-}" == "--input-only" ]]; then exit 0; fi
 "$mingw/x86_64-w64-mingw32-clang" -O2 -Wall -Wextra -shared -static -o "$out/AirmaiMobileReader.dll" "$root/Tools/MobileGuest/reader.c"

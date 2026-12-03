@@ -33,14 +33,14 @@ maintainer's multi-project workspace.
    bash Tools/build_wine_adapter.sh
    ```
 
-4. To use the exact resources from Build 17, download the IPA from Releases.
+4. To use the exact resources from Build 26, download the IPA from Releases.
    The staging command verifies its SHA-256 and extracts only the generated
    runtime resources. Rebuild changed runtime resources using the pinned
    runtime's build guide and the scripts in [Tools](../Tools). Building the
    managed adapter requires compatible local reference assemblies.
 
    ```sh
-   python3 Tools/stage_release_resources.py /path/to/AirmaiDX-0.1.0-build17-LocalDevVPN-SelfSign.ipa
+   python3 Tools/stage_release_resources.py /path/to/AirmaiDX-0.1.0-build26-LocalDevVPN-SelfSign.ipa
    python3 Tools/generate_xcode_project.py --wine-runtime --personal-team --use-release-resources
    ```
 
@@ -53,6 +53,6 @@ maintainer's multi-project workspace.
      CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
    ```
 
-Build 17 was compiled with the iPhoneOS 27.1 SDK and a deployment target of
+Build 26 was compiled with the iPhoneOS 27.1 SDK and a deployment target of
 iOS/iPadOS 26. See the [runtime source references](RUNTIME-SOURCES.md) for
 pinned revisions and downstream patches.

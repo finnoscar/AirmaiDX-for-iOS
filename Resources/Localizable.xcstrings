@@ -1,6 +1,1110 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "手台键盘": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手台键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cabinet Keyboard"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コントローラーのキーボード"
+          }
+        }
+      }
+    },
+    "按键映射与测试": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按键映射与测试"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map and Test Buttons"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ボタン割り当てとテスト"
+          }
+        }
+      }
+    },
+    "启用手台键盘输入": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用手台键盘输入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Cabinet Keyboard Input"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボード入力を有効にする"
+          }
+        }
+      }
+    },
+    "已检测到外接键盘": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已检测到外接键盘"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Keyboard Detected"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部キーボードを検出しました"
+          }
+        }
+      }
+    },
+    "等待手台以键盘模式连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待手台以键盘模式连接"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for a Controller in Keyboard Mode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードモードのコントローラーを待っています"
+          }
+        }
+      }
+    },
+    "键盘模式支持外圈八键和开始键。触摸、灯光和实体读卡需要手台提供其他接口。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键盘模式支持外圈八键和开始键。触摸、灯光和实体读卡需要手台提供其他接口。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard mode supports the eight outer buttons and Start. Touch, lights, and card reading use separate hardware interfaces."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードモードでは外周8ボタンとスタートを使用できます。タッチ、LED、カード読み取りには別の接続方式が必要です。"
+          }
+        }
+      }
+    },
+    "按键映射": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按键映射"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Button Mapping"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ボタン割り当て"
+          }
+        }
+      }
+    },
+    "直接按键可测试。点一行，再按对应的手台键即可重新映射。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接按键可测试。点一行，再按对应的手台键即可重新映射。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press the buttons to test them. To change a mapping, tap a row and press the corresponding button."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ボタンを押して動作を確認できます。割り当てを変更するには、項目をタップして対象のボタンを押します。"
+          }
+        }
+      }
+    },
+    "恢复默认按键": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认按键"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Default Mapping"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定の割り当てに戻す"
+          }
+        }
+      }
+    },
+    "请按对应的手台键": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按对应的手台键"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press the Controller Button"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象のボタンを押してください"
+          }
+        }
+      }
+    },
+    "外圈键 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外圈键 %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outer Button %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外周ボタン %lld"
+          }
+        }
+      }
+    },
+    "外接显示器": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外接显示器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Display"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部ディスプレイ"
+          }
+        }
+      }
+    },
+    "显示设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示设置"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display Settings"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスプレイ設定"
+          }
+        }
+      }
+    },
+    "自动使用外接显示器": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动使用外接显示器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use External Display Automatically"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部ディスプレイを自動で使用"
+          }
+        }
+      }
+    },
+    "当前输出": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前输出"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current Output"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の出力"
+          }
+        }
+      }
+    },
+    "最高刷新率": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最高刷新率"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum Refresh Rate"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最大リフレッシュレート"
+          }
+        }
+      }
+    },
+    "外屏方向": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外屏方向"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Display Rotation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部画面の回転"
+          }
+        }
+      }
+    },
+    "外屏缩放": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外屏缩放"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Display Scaling"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部画面の拡大縮小"
+          }
+        }
+      }
+    },
+    "竖装显示器通常使用自动方向。如果画面侧倒，可手动旋转。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "竖装显示器通常使用自动方向。如果画面侧倒，可手动旋转。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Auto for a portrait-mounted monitor. If the image is sideways, adjust the rotation here."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "縦置きのモニターには自動を使います。画面が横向きの場合は手動で回転してください。"
+          }
+        }
+      }
+    },
+    "自动（竖装显示器）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动（竖装显示器）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto (Portrait Mount)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動（縦置き）"
+          }
+        }
+      }
+    },
+    "不旋转": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不旋转"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Rotation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回転なし"
+          }
+        }
+      }
+    },
+    "顺时针 90°": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顺时针 90°"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "90° Clockwise"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右に90°回転"
+          }
+        }
+      }
+    },
+    "旋转 180°": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旋转 180°"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "180°"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "180°回転"
+          }
+        }
+      }
+    },
+    "逆时针 90°": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逆时针 90°"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "90° Counterclockwise"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左に90°回転"
+          }
+        }
+      }
+    },
+    "VPN 可用，iOS 调试服务未响应": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 可用，iOS 调试服务未响应"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The VPN is reachable, but the iOS debugging service did not respond"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN には接続できますが、iOS のデバッグサービスが応答しません"
+          }
+        }
+      }
+    },
+    "请保持 Wi-Fi 和 LocalDevVPN 连接。如果开启了蜂窝数据，先暂时关闭再重试。若仍失败，请确认系统的开发者模式已开启。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请保持 Wi-Fi 和 LocalDevVPN 连接。如果开启了蜂窝数据，先暂时关闭再重试。若仍失败，请确认系统的开发者模式已开启。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Wi-Fi and LocalDevVPN connected. If cellular data is on, temporarily turn it off and try again. If it still fails, check that Developer Mode is enabled."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi と LocalDevVPN の接続を維持してください。モバイルデータ通信がオンの場合は、一時的にオフにしてから、もう一度お試しください。それでも接続できない場合は、デベロッパモードがオンになっていることを確認してください。"
+          }
+        }
+      }
+    },
+    "设备未接受当前的配对。请在 JIT 设置中重新配对。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备未接受当前的配对。请在 JIT 设置中重新配对。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device rejected the current pairing. Pair it again in JIT Settings."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイスが現在のペアリングを拒否しました。「JIT設定」でペアリングし直してください。"
+          }
+        }
+      }
+    },
+    "VPN 调试端口已可达，但系统调试组件未准备好。请查看连接详情后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 调试端口已可达，但系统调试组件未准备好。请查看连接详情后重试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The VPN debug port is reachable, but the system’s debugging components are not ready. Check Connection Details and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN のデバッグポートには接続できますが、システムのデバッグコンポーネントの準備ができていません。「接続の詳細」を確認してから、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "VPN 调试端口已可达，但调试服务未能连接。请查看连接详情后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 调试端口已可达，但调试服务未能连接。请查看连接详情后重试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The VPN debug port is reachable, but the debugger couldn’t connect. Check Connection Details and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN のデバッグポートには接続できますが、デバッガに接続できませんでした。「接続の詳細」を確認してから、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "正在检查本机调试连接…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查本机调试连接…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the local debug connection…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルのデバッグ接続を確認中…"
+          }
+        }
+      }
+    },
+    "本机调试端口未响应": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机调试端口未响应"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The local debug port did not respond"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルのデバッグポートが応答しません"
+          }
+        }
+      }
+    },
+    "即使 LocalDevVPN 显示已连接，调试端口也可能暂时不可用。请确认 AirmaiDX 的本地网络权限已开启，连接 Wi-Fi 后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即使 LocalDevVPN 显示已连接，调试端口也可能暂时不可用。请确认 AirmaiDX 的本地网络权限已开启，连接 Wi-Fi 后再试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The local debug port may be unavailable even when LocalDevVPN shows Connected. Allow AirmaiDX to access your local network, connect to Wi-Fi, and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN が接続済みでも、デバッグポートに接続できない場合があります。AirmaiDX のローカルネットワークへのアクセスを許可し、Wi-Fi に接続してから、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "未检测到 LocalDevVPN 的调试路由": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到 LocalDevVPN 的调试路由"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The LocalDevVPN debug route was not detected"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN のデバッグ経路が見つかりません"
+          }
+        }
+      }
+    },
+    "已保存的卡片": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的卡片"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved Card"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みカード"
+          }
+        }
+      }
+    },
+    "卡片尾号 %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡片尾号 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card ending in %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カードの下4桁 %@"
+          }
+        }
+      }
+    },
+    "进入游戏刷卡页后，轻点「刷卡」使用这张卡。长按「刷卡」可选择其他读卡方式。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进入游戏刷卡页后，轻点「刷卡」使用这张卡。长按「刷卡」可选择其他读卡方式。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At the game’s card sign-in screen, tap Scan Card to use this card. Touch and hold for other reader options."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲームのカードログイン画面で「カードをかざす」をタップすると、このカードを使用できます。長押しすると、別の読み取り方法を選べます。"
+          }
+        }
+      }
+    },
+    "更换卡片": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换卡片"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace Card"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カードを変更"
+          }
+        }
+      }
+    },
+    "移除已保存的卡片": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除已保存的卡片"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Saved Card"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みカードを削除"
+          }
+        }
+      }
+    },
+    "移除已保存的卡片？": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除已保存的卡片？"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Saved Card?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みカードを削除しますか？"
+          }
+        }
+      }
+    },
+    "无法移除卡片，请解锁设备后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法移除卡片，请解锁设备后重试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t remove the card. Unlock this device and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カードを削除できませんでした。デバイスのロックを解除して、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "输入卡片上的 20 位 Access Code，即可在支持卡片登录的游戏刷卡页使用。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入卡片上的 20 位 Access Code，即可在支持卡片登录的游戏刷卡页使用。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the 20-digit access code on your card to use it in games that support card sign-in."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カードに記載された20桁のアクセスコードを入力すると、カードログイン対応のゲームで使用できます。"
+          }
+        }
+      }
+    },
+    "添加卡片": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加卡片"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Card"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カードを追加"
+          }
+        }
+      }
+    },
+    "20 位 Access Code": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 位 Access Code"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20-Digit Access Code"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20桁のアクセスコード"
+          }
+        }
+      }
+    },
+    "无法保存卡片，请解锁设备后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存卡片，请解锁设备后重试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save the card. Unlock this device and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カードを保存できませんでした。デバイスのロックを解除して、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "卡片保存在此设备的钥匙串中。请只添加你自己的卡片。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡片保存在此设备的钥匙串中。请只添加你自己的卡片。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your card is stored in the Keychain on this device. Only add your own card."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カードはこのデバイスのキーチェーンに保存されます。ご自身のカードのみ追加してください。"
+          }
+        }
+      }
+    },
+    "无法读取已保存的卡片，请前往读卡器页面检查。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取已保存的卡片，请前往读卡器页面检查。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read the saved card. Check it in Card Reader."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みカードを読み取れませんでした。「カードリーダー」で確認してください。"
+          }
+        }
+      }
+    },
+    "使用已保存的卡片": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用已保存的卡片"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the saved card"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みカードを使用"
+          }
+        }
+      }
+    },
+    "使用其他读卡方式": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用其他读卡方式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other Card Reader Options"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の読み取り方法"
+          }
+        }
+      }
+    },
     "当前 HDD": {
       "extractionState": "manual",
       "localizations": {
@@ -14220,6 +15324,167 @@
           "stringUnit": {
             "state": "translated",
             "value": "このインストールでは NFC を直接使用できません。アプリ間読み取りに対応した Airmai Card をインストールし、ゲームで「カードを読む」をタップしてください。読み取り後は自動で戻ります。"
+          }
+        }
+      }
+    },
+    "正在复制 HDD…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在复制 HDD…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copying HDD…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HDD をコピー中…"
+          }
+        }
+      }
+    },
+    "正在更新游戏库…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新游戏库…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating the game library…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲームライブラリを更新中…"
+          }
+        }
+      }
+    },
+    "正在读取并检查所选文件夹…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取并检查所选文件夹…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading and checking the selected folder…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したフォルダを読み込んで確認中…"
+          }
+        }
+      }
+    },
+    "导入失败": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み込みに失敗しました"
+          }
+        }
+      }
+    },
+    "未收到文件夹。请在「文件」中打开包含 Package 和 AMFS 的文件夹，再点「打开」。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未收到文件夹。请在「文件」中打开包含 Package 和 AMFS 的文件夹，再点「打开」。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folder was received. In Files, go into the folder containing Package and AMFS, then tap Open."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダを受け取れませんでした。「ファイル」で Package と AMFS が入っているフォルダに移動し、「開く」をタップしてください。"
+          }
+        }
+      }
+    },
+    "请先停止游戏或等待当前操作完成，然后重新选择文件夹。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先停止游戏或等待当前操作完成，然后重新选择文件夹。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop the game or wait for the current operation to finish, then select the folder again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲームを停止するか、現在の処理が終わってから、フォルダを選び直してください。"
+          }
+        }
+      }
+    },
+    "无法读取所选文件夹。请在「文件」中将解压后的 HDD 移到「在我的 iPhone／iPad 上」，然后重新选择。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取所选文件夹。请在「文件」中将解压后的 HDD 移到「在我的 iPhone／iPad 上」，然后重新选择。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected folder couldn’t be read. In Files, move the extracted HDD to On My iPhone or On My iPad, then select it again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したフォルダを読み込めませんでした。「ファイル」で解凍済みの HDD を「この iPhone 内」または「この iPad 内」に移動し、選び直してください。"
           }
         }
       }

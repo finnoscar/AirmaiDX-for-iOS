@@ -1,19 +1,13 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import AirmaiDXRuntimeCore
 
 struct LibraryView: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var runtime: WineRuntimeController
-    @EnvironmentObject private var jit: LocalJITController
-    @State private var showingImporter = false
+    let canManage: Bool
+    let chooseHDD: () -> Void
     @State private var showingHelp = false
     @State private var showingExport = false
     @State private var pendingRemoval: HDDLibraryEntry?
-
-    private var canManage: Bool {
-        !model.managingHDD && !runtime.running && !runtime.starting && !jit.busy
-    }
 
     var body: some View {
         ScrollView {
@@ -25,20 +19,6 @@ struct LibraryView: View {
                 }
                 if model.hasManagedHDD { HDDLaunchPanel() }
                 if !model.libraryEntries.isEmpty { managedLibrary }
-                if model.importing {
-                    if let progress = model.importProgress {
-                        ProgressView(value: progress.fraction)
-                        Text("\(progress.copiedBytes.formatted(.byteCount(style: .file))) / \(progress.totalBytes.formatted(.byteCount(style: .file)))")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Group {
-                            if let name = progress.fileName { Text(verbatim: name) }
-                            else { Text("导入完成") }
-                        }
-                        .font(.caption).lineLimit(1).foregroundStyle(.secondary)
-                    } else {
-                        ProgressView("正在检查文件…")
-                    }
-                }
             }
             .padding(20)
             .frame(maxWidth: 840)
@@ -58,13 +38,6 @@ struct LibraryView: View {
             NavigationStack { RuntimeStatusView() }
         }
         .supportExport(isPresented: $showingExport)
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result, canManage { model.importHDD(from: url) }
-            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
-                SupportLogs.shared.record(.importing, "failed", details: HDDUserDiagnostics.failure(error), reset: true)
-                model.alertMessage = error.localizedDescription
-            }
-        }
         .alert("无法完成", isPresented: Binding(get: { model.alertMessage != nil }, set: { if !$0 { model.alertMessage = nil } })) {
             Button("好", role: .cancel) { model.alertMessage = nil }
         } message: { Text(model.alertMessage ?? "") }
@@ -130,17 +103,13 @@ struct LibraryView: View {
         RuntimePanel("导入 HDD", symbol: "externaldrive.badge.plus") {
             Text("先解压你自己的 HDD，然后选择包含游戏文件和 AMFS 的外层文件夹。应用会复制一份，原始文件保留不变。")
                 .foregroundStyle(.secondary)
-            Button {
-                showingImporter = true
-            } label: {
-                HStack {
-                    if model.importing { ProgressView().controlSize(.small) }
-                    Label(model.importing ? LocalizedStringResource("正在导入…") : LocalizedStringResource("选择 HDD 文件夹"), systemImage: "folder")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
+            Button(action: chooseHDD) {
+                Label("选择 HDD 文件夹", systemImage: "folder")
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!canManage)
+            importFeedback
         }
     }
 
@@ -152,7 +121,7 @@ struct LibraryView: View {
             LabeledContent("MelonLoader", value: hdd.hasMelonLoader ? String(localized: "已检测") : String(localized: "未检测"))
             LabeledContent("AquaMai", value: hdd.hasAquaMai ? String(localized: "已检测") : String(localized: "未检测"))
             HStack {
-                Button("导入其他 HDD") { showingImporter = true }
+                Button("导入其他 HDD", action: chooseHDD)
                 if !model.hasManagedHDD {
                     Spacer()
                     Button("移除旧记录", role: .destructive) { model.clearImportedHDD() }
@@ -160,6 +129,43 @@ struct LibraryView: View {
             }
             .buttonStyle(.bordered)
             .disabled(!canManage)
+            importFeedback
+        }
+    }
+
+    @ViewBuilder
+    private var importFeedback: some View {
+        if model.importing {
+            if let progress = model.importProgress {
+                if let name = progress.fileName {
+                    ProgressView("正在复制 HDD…", value: progress.fraction)
+                    Text("\(progress.copiedBytes.formatted(.byteCount(style: .file))) / \(progress.totalBytes.formatted(.byteCount(style: .file)))")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: name)
+                        .font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                } else {
+                    ProgressView("正在更新游戏库…")
+                }
+            } else {
+                ProgressView("正在读取并检查所选文件夹…")
+            }
+        } else if let issue = model.importIssue {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("导入失败", systemImage: "exclamationmark.circle")
+                    .font(.subheadline.weight(.semibold))
+                switch issue {
+                case .noFolder:
+                    Text("未收到文件夹。请在「文件」中打开包含 Package 和 AMFS 的文件夹，再点「打开」。")
+                case .busy:
+                    Text("请先停止游戏或等待当前操作完成，然后重新选择文件夹。")
+                case .unreadableFolder:
+                    Text("无法读取所选文件夹。请在「文件」中将解压后的 HDD 移到「在我的 iPhone／iPad 上」，然后重新选择。")
+                case .other(let message):
+                    Text(message)
+                }
+                SupportExportButton()
+            }
+            .font(.footnote)
         }
     }
 
@@ -172,15 +178,16 @@ private struct HDDLaunchPanel: View {
     @EnvironmentObject private var runtime: WineRuntimeController
     @EnvironmentObject private var jit: LocalJITController
     @State private var setup: Setup?
-    @State private var resumeID: UUID?
+    @State private var resume: (id: UUID, mayOpenVPN: Bool)?
     @State private var showingJITGuide = false
     @State private var showingVPNDownload = false
     @State private var awaitingVPNReturn: UUID?
     @State private var leftForVPN = false
+    @State private var checkingVPN = false
 
     private enum Setup: Identifiable {
         case network(UUID, NetworkSettings)
-        case jit(UUID, showFailure: Bool)
+        case jit(UUID, showFailure: Bool, vpnIssue: ExternalJITVPN.Connection? = nil)
 
         var id: String {
             switch self {
@@ -190,9 +197,9 @@ private struct HDDLaunchPanel: View {
         }
     }
 
-    private var needsExternalVPN: Bool {
+    private var usesExternalVPN: Bool {
         !runtime.poolReady && model.configuration.jit.method == .builtIn && !JITLocalTunnel.isBundled
-            && SigningCapabilities.current.allowsDebugger != false && !ExternalJITVPN.hasDebugRoute
+            && SigningCapabilities.current.allowsDebugger != false
     }
 
     var body: some View {
@@ -203,7 +210,9 @@ private struct HDDLaunchPanel: View {
                 Text(runtime.status).font(.callout).foregroundStyle(.secondary)
             }
             if !runtime.poolReady {
-                if jit.busy {
+                if checkingVPN {
+                    ProgressView("正在检查本机调试连接…")
+                } else if jit.busy {
                     ProgressView(jit.status)
                 } else {
                     Text(jit.launchRequirement(using: model.configuration.jit.method))
@@ -220,10 +229,6 @@ private struct HDDLaunchPanel: View {
             }
             Button {
                 guard let id = model.importedHDD?.id else { return }
-                if needsExternalVPN && !ExternalJITVPN.isInstalled {
-                    showingVPNDownload = true
-                    return
-                }
                 if let draft = model.packageNetworkProfile.launchSetup(for: model.configuration.network) {
                     setup = .network(id, draft)
                 } else {
@@ -234,7 +239,8 @@ private struct HDDLaunchPanel: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.managingHDD || !model.hasManagedHDD || !runtime.linked || runtime.running || runtime.starting || jit.busy || awaitingVPNReturn != nil)
+            .disabled(model.managingHDD || !model.hasManagedHDD || !runtime.linked || runtime.running || runtime.starting
+                      || jit.busy || checkingVPN || awaitingVPNReturn != nil)
             if !runtime.linked {
                 Text("此构建未包含完整的 Windows 运行内核。")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -244,19 +250,26 @@ private struct HDDLaunchPanel: View {
             }
             if !JITLocalTunnel.isBundled && !runtime.poolReady {
                 Button("LocalDevVPN 与设备配对", systemImage: "questionmark.circle") { showingJITGuide = true }
-                    .disabled(jit.busy || runtime.starting || runtime.running)
+                    .disabled(jit.busy || checkingVPN || awaitingVPNReturn != nil || runtime.starting || runtime.running)
             }
         }
         .localDevVPNDownloadPrompt(isPresented: $showingVPNDownload)
         .onChange(of: scenePhase) { _, phase in
             guard let id = awaitingVPNReturn else { return }
-            if phase == .background {
+            if phase != .active {
                 leftForVPN = true
-            } else if phase == .active && leftForVPN {
+            } else if leftForVPN {
                 awaitingVPNReturn = nil
                 leftForVPN = false
-                launch(id, mayOpenVPN: false)
+                launch(id, mayOpenVPN: false, returningFromVPN: true)
             }
+        }
+        .task(id: awaitingVPNReturn) {
+            guard let id = awaitingVPNReturn else { return }
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            guard awaitingVPNReturn == id, !leftForVPN, scenePhase == .active else { return }
+            awaitingVPNReturn = nil
+            launch(id, mayOpenVPN: false, returningFromVPN: true)
         }
         .sheet(isPresented: $showingJITGuide) { DeviceJITSetupView() }
         .sheet(item: $setup, onDismiss: resumeLaunch) { step in
@@ -273,58 +286,98 @@ private struct HDDLaunchPanel: View {
                             model.configuration.network = network
                             model.saveRuntimePreferences()
                         }
-                        resumeID = id
+                        resume = (id, true)
                         setup = nil
                     }
                 }
-            case .jit(let id, let showFailure):
+            case .jit(let id, let showFailure, let vpnIssue):
                 DeviceJITSetupView(launchContinuation: {
-                    resumeID = id
+                    resume = (id, vpnIssue == nil && !showFailure)
                     setup = nil
-                }, showLaunchFailure: showFailure)
+                }, showLaunchFailure: showFailure, vpnIssue: vpnIssue)
             }
         }
     }
 
     private func resumeLaunch() {
-        guard let id = resumeID else { return }
-        resumeID = nil
-        launch(id)
+        guard let next = resume else { return }
+        resume = nil
+        launch(next.id, mayOpenVPN: next.mayOpenVPN)
     }
 
-    private func launch(_ id: UUID, mayOpenVPN: Bool = true) {
-        guard !model.managingHDD, model.importedHDD?.id == id,
-              !runtime.running, !runtime.starting, !jit.busy else { return }
+    private func launch(_ id: UUID, mayOpenVPN: Bool = true, returningFromVPN: Bool = false) {
+        guard !model.managingHDD, model.importedHDD?.id == id, awaitingVPNReturn == nil,
+              !runtime.running, !runtime.starting, !jit.busy, !checkingVPN else { return }
         let method = model.configuration.jit.method
-        if needsExternalVPN {
-            if !ExternalJITVPN.isInstalled {
-                showingVPNDownload = true
-            } else if mayOpenVPN {
-                awaitingVPNReturn = id
-                leftForVPN = false
-                openURL(ExternalJITVPN.connectURL) { accepted in
-                    guard !accepted, awaitingVPNReturn == id else { return }
-                    awaitingVPNReturn = nil
-                    leftForVPN = false
-                    setup = .jit(id, showFailure: false)
-                }
-            } else {
-                setup = .jit(id, showFailure: false)
-            }
-            return
-        }
-        if !runtime.poolReady, method != .builtIn || !jit.hasPairing {
+        if !runtime.poolReady, SigningCapabilities.current.allowsDebugger != false,
+           method != .builtIn || !jit.hasPairing {
             SupportLogs.shared.record(.setup, "needsSetup", details: ["step": method == .builtIn ? "pairingRequired" : "externalJITRequired"], reset: true)
             setup = .jit(id, showFailure: false)
             return
         }
+        let checkVPN = usesExternalVPN
+        checkingVPN = checkVPN
         Task {
-            if !runtime.poolReady, !(await jit.prepare(using: method)) {
-                setup = .jit(id, showFailure: true)
-                return
+            @MainActor func launchIsCurrent() -> Bool {
+                model.importedHDD?.id == id && !model.managingHDD && scenePhase == .active
+                    && model.configuration.jit.method == method
+            }
+
+            var remotePairingPort: UInt16?
+            if checkVPN {
+                let check = await ExternalJITVPN.waitForConnection(afterReturn: returningFromVPN)
+                checkingVPN = false
+                guard launchIsCurrent() else { return }
+                if check.connection != .reachable, !runtime.poolReady {
+                    requestVPNHelp(id, connection: check.connection, mayOpenVPN: mayOpenVPN)
+                    return
+                }
+                remotePairingPort = check.remotePairingPort
+            }
+            var didRetry = false
+            while !runtime.poolReady {
+                if await jit.prepare(using: method, externalRemotePairingPort: remotePairingPort, retryingConnection: didRetry) {
+                    break
+                }
+                guard launchIsCurrent() else { return }
+                guard !didRetry, jit.canRetryExternalConnection else {
+                    setup = .jit(id, showFailure: true)
+                    return
+                }
+                didRetry = true
+                checkingVPN = true
+                SupportLogs.shared.record(.setup, "rediscoveringRemotePairingPort")
+                let check = await ExternalJITVPN.waitForConnection(afterReturn: false)
+                checkingVPN = false
+                guard launchIsCurrent() else { return }
+                if check.connection != .reachable, !runtime.poolReady {
+                    requestVPNHelp(id, connection: check.connection, mayOpenVPN: false, preserveSetupLog: true)
+                    return
+                }
+                remotePairingPort = check.remotePairingPort
             }
             guard !model.managingHDD, model.importedHDD?.id == id else { return }
             await runtime.startManagedHDD(id: id, configuration: model.configuration, overrides: model.rawConfigurations)
+        }
+    }
+
+    private func requestVPNHelp(_ id: UUID, connection: ExternalJITVPN.Connection, mayOpenVPN: Bool, preserveSetupLog: Bool = false) {
+        SupportLogs.shared.record(.setup, "needsSetup", details: ["step": "localDevVPN", "connection": connection.rawValue], reset: !preserveSetupLog)
+        guard connection == .noTunnel, mayOpenVPN else {
+            setup = .jit(id, showFailure: false, vpnIssue: connection)
+            return
+        }
+        guard ExternalJITVPN.isInstalled else {
+            showingVPNDownload = true
+            return
+        }
+        awaitingVPNReturn = id
+        leftForVPN = false
+        openURL(ExternalJITVPN.connectURL) { accepted in
+            guard !accepted, awaitingVPNReturn == id else { return }
+            awaitingVPNReturn = nil
+            leftForVPN = false
+            setup = .jit(id, showFailure: false, vpnIssue: connection)
         }
     }
 }
