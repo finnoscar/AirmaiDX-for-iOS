@@ -23,16 +23,16 @@ AirmaiDX is a launcher for compatible local rhythm-game installations on iPhone 
 | --- | --- |
 | Device | An iPhone or iPad running iOS or iPadOS 26.0 or later. Performance depends on the device and the imported installation. |
 | App signing | The Personal IPA from [Releases](https://github.com/finnoscar/AirmaiDX-for-iOS/releases), re-signed with a development profile that permits debugging. Keep the embedded JIT helper when re-signing. |
-| Runtime setup | LocalDevVPN and a device pairing. Pairing directly on the device requires iOS or iPadOS 27 or later. |
+| Runtime setup | Airmai Card with Data Transfer enabled and a device pairing. Pairing directly on the device requires iOS or iPadOS 27 or later. |
 | Local files | A compatible installation that you are authorized to use, extracted to a folder in Files. Leave space for both the extracted files and the managed copy. |
 
 ### First launch
 
 1. **Sign and install the IPA.** Use a development signing tool on Mac or Windows. Enable Developer Mode if your device asks. Follow [Apple’s Developer Mode instructions](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device).
-2. **Connect LocalDevVPN.** Open **Game Library → LocalDevVPN and Device Pairing** for the installation link and setup steps. Connect in LocalDevVPN, then return to AirmaiDX.
+2. **Enable Data Transfer.** Install [Airmai Card](https://testflight.apple.com/join/9TUNCCcU) on the same device and turn on **Data Transfer** on its Home tab. Allow the VPN configuration when prompted. Return to **Game Library → Data Transfer and Device Pairing** in AirmaiDX.
 3. **Pair the device.** On iOS or iPadOS 27 or later, tap **Start Pairing on This Device** and follow the confirmation prompts. On iOS or iPadOS 26, use **Import Device Pairing File** with a pairing file created for that device.
 4. **Import your folder.** In **Game Library**, tap **Choose HDD Folder** and select the outer folder containing the complete installation. Keep the app open while it copies and checks the files.
-5. **Launch.** Select the imported copy, then tap **Launch HDD**. Follow any setup prompts. Keep LocalDevVPN connected during startup and allow the first initialization to finish.
+5. **Launch.** Select the imported copy, then tap **Launch HDD**. Follow any setup prompts. Keep Data Transfer on during startup and allow the first initialization to finish.
 
 The IPA needs development re-signing before installation. Free Apple Account provisioning expires after seven days, and the complete free-signing-to-gameplay flow is still unverified for this build. Renew an existing installation with the same signing team and app identifier to retain its data. [Apple’s membership comparison](https://developer.apple.com/support/compare-memberships/)
 
@@ -59,6 +59,6 @@ Open **More → Help & Diagnostics → Export Diagnostic Logs** on iPhone, or us
 
 ## Development and license
 
-See the [build guide](docs/BUILDING.md) and [runtime source references](docs/RUNTIME-SOURCES.md) for the source used by Build 26, including the upstream revisions and local changes.
+See the [build guide](docs/BUILDING.md) and [runtime source references](docs/RUNTIME-SOURCES.md) for the source used by Build 37, including the upstream revisions and local changes.
 
 AirmaiDX for iOS is an independent project released under [GPL-3.0-or-later](LICENSE). Bundled components retain their own licenses. See the [third-party notices](LICENSE-NOTICE.md).

@@ -206,6 +206,11 @@ struct ConfigurationView: View {
             Toggle("AquaMai", isOn: $model.configuration.compatibility.enableAquaMai)
             Toggle("Segatools", isOn: $model.configuration.compatibility.enableSegatools)
             Toggle("允许游客模式", isOn: $model.configuration.compatibility.guestMode)
+            Toggle(isOn: $model.configuration.compatibility.freePlay) {
+                Text("启动时启用免费游玩")
+                Text("只修改本次运行的会话配置，不会改动导入的 HDD。关闭后使用游戏原有付费模式。")
+            }
+            .disabled(!model.configuration.compatibility.enableAquaMai)
             Picker("游戏语言与地区", selection: $model.configuration.compatibility.locale) {
                 Text(verbatim: "日本語 (ja-JP)").tag("ja-JP")
                 Text(verbatim: "简体中文 (zh-CN)").tag("zh-CN")

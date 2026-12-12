@@ -23,6 +23,7 @@ import AirmaiDXRuntimeCore
     @Published private(set) var helperDiagnostic: String?
     @Published private(set) var hasPairing = false
     @Published private(set) var ready = false
+    @Published private(set) var airmaiCardProxyReturn: AirmaiCardProxyReturn?
     private(set) var canRetryExternalConnection = false
     private var helper: AnyObject?
     private var response: LocalJITRequest.Response?
@@ -46,20 +47,31 @@ import AirmaiDXRuntimeCore
         hasPairing = Self.pairingData() != nil
     }
 
+    func receiveAirmaiCardProxyReturn(_ url: URL) {
+        guard url.scheme == "airmaidx", url.host == "jit-proxy", url.path == "/ready",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let queryItems = components.queryItems, queryItems.count == 2,
+              let request = queryItems.first(where: { $0.name == "request" })?.value,
+              let requestID = UUID(uuidString: request),
+              let connected = queryItems.first(where: { $0.name == "connected" })?.value,
+              connected == "0" || connected == "1" else { return }
+        airmaiCardProxyReturn = AirmaiCardProxyReturn(requestID: requestID, connected: connected == "1", eventID: UUID())
+    }
+
     func launchRequirement(using method: JITMethod) -> String {
         switch method {
         case .builtIn:
             if hasPairing {
                 return JITLocalTunnel.isBundled
                     ? String(localized: "启动时会自动准备 JIT。首次使用请允许 AirmaiDX 添加本机调试连接。")
-                    : String(localized: "启动时会自动准备本次运行的 JIT。请保持 LocalDevVPN 开启。")
+                    : String(localized: "启动时会自动准备 JIT，必要时会打开 Airmai Card 开启数据传输。")
             }
             if DeviceJITPairing.isSupported {
-                return JITLocalTunnel.isBundled ? String(localized: "首次使用需在本机完成配对。") : String(localized: "首次使用需在本机完成配对并开启 LocalDevVPN。")
+                return JITLocalTunnel.isBundled ? String(localized: "首次使用需在本机完成配对。") : String(localized: "首次使用需完成设备配对。启动时如需数据传输，会自动打开 Airmai Card。")
             }
             return String(localized: "此系统需导入设备配对文件，或使用 Mac 调试器。本机配对需 iOS 或 iPadOS 27 及以上。")
         case .waitForDebugger:
-            return String(localized: "在 Mac 上为本次运行准备 JIT，再点启动 HDD。此方式不需要 LocalDevVPN。")
+            return String(localized: "在 Mac 上为本次运行准备 JIT，再点「启动 HDD」。此方式无需开启 Airmai Card 的数据传输。")
         case .stikDebug:
             return String(localized: "在外部调试工具里为本次运行准备 JIT，再返回启动 HDD。")
         }
@@ -100,7 +112,7 @@ import AirmaiDXRuntimeCore
         hasPairing = true
         status = JITLocalTunnel.isBundled
             ? String(localized: "设备已配对。返回后可直接点「启动 HDD」。")
-            : String(localized: "设备已配对。开启 LocalDevVPN 后，可直接点「启动 HDD」。")
+            : String(localized: "设备已配对。启动时如需数据传输，会自动打开 Airmai Card。")
     }
 
     @discardableResult
@@ -133,7 +145,7 @@ import AirmaiDXRuntimeCore
             return setupFailure("debugSigningRequired", details: signingDetails)
         }
         if method == .builtIn, JITLocalTunnel.isBundled, SigningCapabilities.current.packetTunnel == false {
-            status = String(localized: "当前签名不支持内置调试连接。免费 Apple ID 请安装 Personal 版，并开启 LocalDevVPN 后再启动。")
+            status = String(localized: "当前签名不支持内置调试连接。使用免费 Apple ID 时，请安装 Personal 版，并在 Airmai Card 中开启数据传输。")
             return setupFailure("tunnelSigningRequired", details: signingDetails)
         }
         switch method {
@@ -203,8 +215,8 @@ import AirmaiDXRuntimeCore
             let request = LocalJITRequest(pid: getpid(), pairing: pairing,
                 script: try Data(contentsOf: scriptURL).base64EncodedString(), remotePairingPort: externalRemotePairingPort)
             let item = NSExtensionItem(); item.userInfo = [LocalJITRequest.requestKey: try JSONEncoder().encode(request)]
-            status = JITLocalTunnel.isBundled ? String(localized: "正在连接本机调试服务…") : String(localized: "正在通过 LocalDevVPN 连接本机调试服务…")
-            step = JITLocalTunnel.isBundled ? "attachThroughBuiltInConnection" : "attachThroughLocalDevVPN"
+            status = JITLocalTunnel.isBundled ? String(localized: "正在连接本机调试服务…") : String(localized: "正在通过 Airmai Card 的数据传输功能连接本机调试服务…")
+            step = JITLocalTunnel.isBundled ? "attachThroughBuiltInConnection" : "attachThroughAirmaiCardProxy"
             channel.begin([item]) { [weak self] uuid in
                 if uuid == nil {
                     Task { @MainActor in self?.finish(requestID, with: .init(success: false, message: String(localized: "无法启动 JIT 扩展"))) }
@@ -219,26 +231,35 @@ import AirmaiDXRuntimeCore
                 if externalConnectionVerified {
                     canRetryExternalConnection = response?.canRetryConnection == true
                         && !DebuggerJITStatus.current().debuggerAttached && !localPoolReady()
+                    if response?.stage == .queryingInstalledDDI {
+                        throw failure(String(localized: "数据传输已开启，但无法查询开发者镜像。请查看连接详情。"))
+                    }
+                    if response?.stage == .connectingRemoteServer {
+                        throw failure(String(localized: "数据传输已开启，但无法连接 Instruments 服务。请查看连接详情。"))
+                    }
+                    if response?.stage == .connectingDebugProxy {
+                        throw failure(String(localized: "已连接 Instruments，但无法连接系统调试服务。请查看连接详情。"))
+                    }
                     switch response?.failure {
                     case .pairing:
                         throw failure(String(localized: "设备未接受当前的配对。请在 JIT 设置中重新配对。"))
                     case .developerImage:
-                        throw failure(String(localized: "VPN 调试端口已可达，但系统调试组件未准备好。请查看连接详情后重试。"))
+                        throw failure(String(localized: "数据传输端口可用，但系统调试组件尚未就绪。请查看连接详情后重试。"))
                     default:
-                        throw failure(String(localized: "VPN 调试端口已可达，但调试服务未能连接。请查看连接详情后重试。"))
+                        throw failure(String(localized: "数据传输端口可用，但无法连接调试服务。请查看连接详情后重试。"))
                     }
                 }
                 throw failure(JITLocalTunnel.isBundled
                     ? String(localized: "无法连接本机调试服务。请检查开发者模式和设备配对，再试一次。")
-                    : String(localized: "无法通过 LocalDevVPN 连接调试服务。请确认 VPN 已连接、开发者模式已开启，再试一次。"))
+                    : String(localized: "无法连接调试服务。请确认已在 Airmai Card 中开启数据传输，并在系统设置中开启开发者模式后重试。"))
             }
             guard DebuggerJITStatus.current().debuggerAttached else {
                 if externalConnectionVerified {
-                    throw failure(String(localized: "VPN 调试端口已可达，但调试服务未能连接。请查看连接详情后重试。"))
+                    throw failure(String(localized: "数据传输端口可用，但无法连接调试服务。请查看连接详情后重试。"))
                 }
                 throw failure(JITLocalTunnel.isBundled
                     ? String(localized: "本机调试超时。请检查开发者模式、配对状态，以及是否有其他 VPN 正在使用。")
-                    : String(localized: "连接超时。请检查 LocalDevVPN 已连接、设备已配对且开发者模式开启。"))
+                    : String(localized: "连接超时。请确认已在 Airmai Card 中开启数据传输，设备已配对且开发者模式已开启。"))
             }
             step = "prepareExecutableMemory"
             status = String(localized: "正在本机准备可执行内存…")
@@ -257,6 +278,7 @@ import AirmaiDXRuntimeCore
             var details = HDDUserDiagnostics.failure(error)
             if let preparationCode { details["nativeCode"] = String(preparationCode) }
             if let category = response?.failure { details["helperFailure"] = category.rawValue }
+            if let stage = response?.stage { details["helperStage"] = stage.rawValue }
             return setupFailure(step, details: details)
         }
     }

@@ -197,6 +197,61 @@ final class HDDLibraryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: mobileMods.appendingPathComponent("UserMod.dll")), Data("user".utf8))
     }
 
+    func testMobileAquaMaiOverlayEnablesFreePlayAndCoinInSessionOnly() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let package = try fixture(at: root.appendingPathComponent("Source"))
+        let mods = package.appendingPathComponent("Mods")
+        try fm.createDirectory(at: mods, withIntermediateDirectories: true)
+        try Data("AquaMai".utf8).write(to: mods.appendingPathComponent("AquaMai.dll"))
+        let source = "[GameSettings.CreditConfig]\nDisabled = true\nIsFreePlay = false\n\n#[GameSystem.VirtualCoin]\n#CoinKey = \"Equals\"\n#IsUseRemote = false\n"
+        let original = Data(source.utf8)
+        try original.write(to: package.appendingPathComponent("AquaMai.toml"))
+        let loader = package.appendingPathComponent("MelonLoader/net35")
+        try fm.createDirectory(at: loader, withIntermediateDirectories: true)
+        try Data().write(to: loader.appendingPathComponent("MelonLoader.dll"))
+        let adapter = root.appendingPathComponent("AirmaiMobileInput.dll")
+        try Data("mobile".utf8).write(to: adapter)
+        try fm.createDirectory(at: root.appendingPathComponent("Session"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("Prefix/drive_c/AirmaiDX"), withIntermediateDirectories: true)
+        let launch = PreparedHDDLaunch(game: ImportedHDD(name: "Test", packagePath: package.path,
+                                                          unityVersion: nil, hasMelonLoader: true,
+                                                          hasAquaMai: true, hasSegatools: true),
+                                       prefix: root.appendingPathComponent("Prefix"), package: package,
+                                       windowsPackage: "C:\\AirmaiDX\\HDD\\Package", session: root.appendingPathComponent("Session"),
+                                       network: HDDNetworkProfile(SettingsDocument(text: "")), networkSource: "package")
+        let presentation = try HDDDiagnosticOverlay.prepareMobileLaunch(
+            launch, repairAPI: false, skipEOS: false, adapter: adapter, touch: false, reader: nil,
+            freePlay: true, coinBridge: true)
+        XCTAssertTrue(presentation.coinEnabled)
+        XCTAssertFalse(presentation.touchEnabled)
+        XCTAssertEqual(presentation.ioDirectory, root.appendingPathComponent("Session/MobileIO"))
+        XCTAssertEqual(try Data(contentsOf: package.appendingPathComponent("AquaMai.toml")), original)
+        let text = try String(contentsOf: root.appendingPathComponent("Session/Game/AquaMai.toml"), encoding: .utf8)
+        let document = SettingsDocument(text: text, isTOML: true)
+        XCTAssertEqual(document.value(section: "GameSettings.CreditConfig", key: "IsFreePlay"), "true")
+        XCTAssertEqual(document.value(section: "GameSettings.CreditConfig", key: "Disabled"), "false")
+        XCTAssertEqual(document.value(section: "GameSystem.VirtualCoin", key: "IsUseRemote"), "true")
+        XCTAssertEqual(document.value(section: "GameSystem.VirtualCoin", key: "CoinKey"), "None")
+        // SettingsDocument strips quotes when reading. Verify the serialized TOML too.
+        XCTAssertTrue(text.split(whereSeparator: { $0.isNewline }).contains(#"CoinKey = "None""#))
+        XCTAssertEqual(document.value(section: "GameSystem.VirtualCoin", key: "Password").count, 32)
+        let password = try String(contentsOf: root.appendingPathComponent("Session/MobileIO/coin-password"), encoding: .utf8)
+        XCTAssertEqual(password.count, 32)
+        XCTAssertEqual(document.value(section: "GameSystem.VirtualCoin", key: "Password"), password)
+    }
+
+    func testFreePlaySettingMigratesForExistingPreferences() throws {
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AirmaiConfiguration())) as! [String: Any]
+        var compatibility = old["compatibility"] as! [String: Any]
+        compatibility.removeValue(forKey: "freePlay")
+        old["compatibility"] = compatibility
+        let decoded = try JSONDecoder().decode(AirmaiConfiguration.self,
+            from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertTrue(decoded.compatibility.freePlay)
+    }
+
     func testLibraryListsOlderCopiesAndDeletionLeavesOriginalAndOtherGame() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

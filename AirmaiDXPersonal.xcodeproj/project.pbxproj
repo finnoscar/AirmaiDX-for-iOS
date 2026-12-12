@@ -1165,7 +1165,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.airmai.AirmaiDX.runtime";
 				"INFOPLIST_FILE" = "Sources/App/Info.plist";
 				"GENERATE_INFOPLIST_FILE" = "NO";
-				"CURRENT_PROJECT_VERSION" = "26";
+				"CURRENT_PROJECT_VERSION" = "37";
 				"AIRMAI_SIGNING_FLAVOR" = "personal";
 				"CODE_SIGN_ENTITLEMENTS" = "Sources/App/AirmaiDXPersonal.entitlements";
 				"CODE_SIGN_STYLE" = "Automatic";
@@ -1198,7 +1198,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.airmai.AirmaiDX.runtime";
 				"INFOPLIST_FILE" = "Sources/App/Info.plist";
 				"GENERATE_INFOPLIST_FILE" = "NO";
-				"CURRENT_PROJECT_VERSION" = "26";
+				"CURRENT_PROJECT_VERSION" = "37";
 				"AIRMAI_SIGNING_FLAVOR" = "personal";
 				"CODE_SIGN_ENTITLEMENTS" = "Sources/App/AirmaiDXPersonal.entitlements";
 				"CODE_SIGN_STYLE" = "Automatic";
@@ -1308,7 +1308,7 @@
 				"SKIP_INSTALL" = "YES";
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"SUPPORTS_MACCATALYST" = "NO";
-				"CURRENT_PROJECT_VERSION" = "26";
+				"CURRENT_PROJECT_VERSION" = "37";
 				"MARKETING_VERSION" = "0.1.0";
 				"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)", "$(SRCROOT)/build/local-jit-framework",);
 				"LD_RUNPATH_SEARCH_PATHS" = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);
@@ -1334,7 +1334,7 @@
 				"SKIP_INSTALL" = "YES";
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"SUPPORTS_MACCATALYST" = "NO";
-				"CURRENT_PROJECT_VERSION" = "26";
+				"CURRENT_PROJECT_VERSION" = "37";
 				"MARKETING_VERSION" = "0.1.0";
 				"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)", "$(SRCROOT)/build/local-jit-framework",);
 				"LD_RUNPATH_SEARCH_PATHS" = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);

@@ -95,6 +95,7 @@ public enum HDDDiagnosticOverlay {
         public let touchEnabled: Bool
         public let readerEnabled: Bool
         public let qrEnabled: Bool
+        public let coinEnabled: Bool
         public let needsLegacyFrameGuard: Bool
         public let usesLegacyWineCRT: Bool
         public let repairedLegacyDaemon: Bool
@@ -106,6 +107,8 @@ public enum HDDDiagnosticOverlay {
                                            adapter: URL?, touch: Bool, reader: URL?, qrCamera: Bool = false,
                                            omitLegacyDesktopMods: Bool = true,
                                            skipLegacyAquaMaiCommon: Bool = false,
+                                           freePlay: Bool = false,
+                                           coinBridge: Bool = false,
                                            legacyBootTrace: Bool = false) throws -> MobileLaunch {
         let fm = FileManager.default
         let loader = child("MelonLoader", in: launch.package).appendingPathComponent("net35/MelonLoader.dll")
@@ -113,6 +116,7 @@ public enum HDDDiagnosticOverlay {
         let supportsManagedAdapter = adapter != nil && fm.fileExists(atPath: loader.path)
             && fm.fileExists(atPath: gameAssembly.path)
         let supportsTouch = supportsManagedAdapter && touch
+        let bridgeCoins = supportsManagedAdapter && coinBridge
         let managed = gameAssembly.deletingLastPathComponent()
         let chime = child("ChimeLib.NET.dll", in: managed)
         let usesChime = fm.fileExists(atPath: chime.path) && (try? Data(contentsOf: gameAssembly, options: .mappedIfSafe)).map { assembly in
@@ -126,8 +130,10 @@ public enum HDDDiagnosticOverlay {
             }
         } else { supportsReader = false }
         let needsLegacyDrive = usesLegacyCabinetPaths(launch.package)
-        let aquaMaiConfiguration = needsLegacyDrive && skipLegacyAquaMaiCommon
-            ? try compatibleAquaMaiConfiguration(package: launch.package) : nil
+        let coinPassword = bridgeCoins ? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() : nil
+        let aquaMaiConfiguration = try sessionAquaMaiConfiguration(
+            package: launch.package, freePlay: freePlay, coinPassword: coinPassword,
+            skipLegacyCommon: needsLegacyDrive && skipLegacyAquaMaiCommon)
         var desktopMods = needsLegacyDrive && omitLegacyDesktopMods ? legacyDesktopMods(package: launch.package) : []
         let collectBootTrace = needsLegacyDrive && legacyBootTrace && desktopMods.remove("AirmaiBootTrace.dll") != nil
         let pluginRepairs = try legacyRelocations(package: launch.package)
@@ -145,8 +151,9 @@ public enum HDDDiagnosticOverlay {
             legacyDaemonImage = nil
         }
         if needsLegacyDrive { try mountLegacyCabinetDrive(launch: launch) }
-        guard repairAPI || skipEOS || supportsTouch || supportsReader || supportsQR || aquaMaiConfiguration != nil || !pluginRepairs.isEmpty || legacyDaemonImage != nil || !desktopMods.isEmpty || collectBootTrace else {
+        guard repairAPI || skipEOS || supportsTouch || supportsReader || supportsQR || bridgeCoins || aquaMaiConfiguration != nil || !pluginRepairs.isEmpty || legacyDaemonImage != nil || !desktopMods.isEmpty || collectBootTrace else {
             return MobileLaunch(package: launch.windowsPackage, ioDirectory: nil, touchEnabled: false, readerEnabled: false, qrEnabled: false,
+                                coinEnabled: false,
                                 needsLegacyFrameGuard: needsLegacyDrive, usesLegacyWineCRT: needsX64CRT,
                                 repairedLegacyDaemon: false, daemonSHA256: daemonSHA256, omittedDesktopModCount: 0)
         }
@@ -167,24 +174,28 @@ public enum HDDDiagnosticOverlay {
             try fm.removeItem(at: desktopTraceMount)
         }
         let io = launch.session.appendingPathComponent("MobileIO", isDirectory: true)
-        if supportsTouch || supportsReader || supportsQR {
+        if supportsTouch || supportsReader || supportsQR || bridgeCoins {
             try fm.createDirectory(at: io, withIntermediateDirectories: false,
                                    attributes: [.posixPermissions: 0o700])
             if supportsReader, let reader {
                 try fm.copyItem(at: reader, to: io.appendingPathComponent(reader.lastPathComponent))
             }
+            if let coinPassword {
+                try Data(coinPassword.utf8).write(to: io.appendingPathComponent("coin-password"), options: .atomic)
+            }
             try mount(io, at: drive.appendingPathComponent("AirmaiMobile"))
         }
         let overlay = try prepare(package: launch.package, session: launch.session,
                                   repairAPI: repairAPI, skipEOS: skipEOS,
-                                  mobileAdapter: supportsTouch || supportsReader || supportsQR ? adapter : nil,
+                                  mobileAdapter: supportsTouch || supportsReader || supportsQR || bridgeCoins ? adapter : nil,
                                   mobileReader: supportsReader ? reader : nil,
                                   aquaMaiConfiguration: aquaMaiConfiguration,
                                   legacyPluginRepairs: pluginRepairs, legacyDaemonImage: legacyDaemonImage,
                                   omittedDesktopMods: desktopMods)
         try mount(overlay, at: drive.appendingPathComponent("AirmaiDX/Game"))
-        return MobileLaunch(package: "C:\\AirmaiDX\\Game", ioDirectory: supportsTouch || supportsReader || supportsQR ? io : nil,
+        return MobileLaunch(package: "C:\\AirmaiDX\\Game", ioDirectory: supportsTouch || supportsReader || supportsQR || bridgeCoins ? io : nil,
                             touchEnabled: supportsTouch, readerEnabled: supportsReader, qrEnabled: supportsQR,
+                            coinEnabled: bridgeCoins,
                             needsLegacyFrameGuard: needsLegacyDrive, usesLegacyWineCRT: needsX64CRT,
                             repairedLegacyDaemon: legacyDaemonImage != nil, daemonSHA256: daemonSHA256,
                             omittedDesktopModCount: desktopMods.count)
@@ -242,20 +253,43 @@ public enum HDDDiagnosticOverlay {
         try link(dosdevices.appendingPathComponent("y:"), to: "../drive_y")
     }
 
-    private static func compatibleAquaMaiConfiguration(package: URL) throws -> String? {
-        // This AquaMai build stalls applying Fix.Common on the older game assembly.
-        // Match the actual assemblies so other imported configurations keep their behavior.
+    private static func sessionAquaMaiConfiguration(package: URL, freePlay: Bool,
+                                                     coinPassword: String?,
+                                                     skipLegacyCommon: Bool) throws -> String? {
         let module = child("AquaMai.dll", in: child("Mods", in: package))
-        guard let mod = try? Data(contentsOf: module, options: .mappedIfSafe),
-              digest(mod) == "7d447c328852f68a1dd1784ec6eba6c46f5a84fd9f0d933e2f9435e6aac9c87c" else { return nil }
+        let legacyModule = (try? Data(contentsOf: module, options: .mappedIfSafe)).map {
+            digest($0) == "7d447c328852f68a1dd1784ec6eba6c46f5a84fd9f0d933e2f9435e6aac9c87c"
+        } == true
+        guard FileManager.default.fileExists(atPath: module.path) else { return nil }
         let source = child("AquaMai.toml", in: package)
-        guard FileManager.default.fileExists(atPath: source.path) else { return "[Fix.Common]\nDisabled = true\n" }
-        let bytes = try Data(contentsOf: source)
-        guard let text = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16) else {
-            throw HDDLaunchError.unreadableConfiguration("AquaMai.toml")
+        var document: SettingsDocument
+        if FileManager.default.fileExists(atPath: source.path) {
+            let bytes = try Data(contentsOf: source)
+            guard let text = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16) else {
+                throw HDDLaunchError.unreadableConfiguration("AquaMai.toml")
+            }
+            document = SettingsDocument(text: text, isTOML: true)
+        } else {
+            document = SettingsDocument(text: "", isTOML: true)
         }
-        var document = SettingsDocument(text: text, isTOML: true)
-        document.set(section: "Fix.Common", key: "Disabled", value: "true")
+        if freePlay {
+            // A live TOML key below a commented heading belongs to the preceding
+            // table, so activate the exact section before writing IsFreePlay.
+            document.enableTOMLSection("GameSettings.CreditConfig")
+            document.set(section: "GameSettings.CreditConfig", key: "IsFreePlay", value: "true")
+        }
+        if let coinPassword {
+            document.enableTOMLSection("GameSystem.VirtualCoin")
+            document.set(section: "GameSystem.VirtualCoin", key: "CoinKey", value: #""None""#)
+            document.set(section: "GameSystem.VirtualCoin", key: "IsUseRemote", value: "true")
+            document.set(section: "GameSystem.VirtualCoin", key: "Port", value: "7654")
+            document.set(section: "GameSystem.VirtualCoin", key: "Password", value: "\"\(coinPassword)\"")
+        }
+        if skipLegacyCommon && legacyModule {
+            // This AquaMai build stalls applying Fix.Common on the older game assembly.
+            document.enableTOMLSection("Fix.Common")
+            document.set(section: "Fix.Common", key: "Disabled", value: "true")
+        }
         return document.text
     }
 

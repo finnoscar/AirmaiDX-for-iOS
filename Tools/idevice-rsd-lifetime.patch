@@ -1,0 +1,32 @@
+diff --git a/ffi/src/tunnel_provider.rs b/ffi/src/tunnel_provider.rs
+index 0648a48..5873016 100644
+--- a/ffi/src/tunnel_provider.rs
++++ b/ffi/src/tunnel_provider.rs
+@@ -71,3 +71,3 @@ async fn finish_tunnel(
+         .map_err(|e| IdeviceError::InternalError(format!("{e}")))?;
+-    let handshake = RsdHandshake::new(rsd_stream).await?;
++    let handshake = RsdHandshake::for_tunnel(rsd_stream).await?;
+
+diff --git a/idevice/src/services/rsd.rs b/idevice/src/services/rsd.rs
+index 108a487..82a30d5 100644
+--- a/idevice/src/services/rsd.rs
++++ b/idevice/src/services/rsd.rs
+@@ -31,2 +31,3 @@ pub struct RsdHandshake {
+     pub uuid: String,
++    _control_stream: Option<std::sync::Arc<dyn ReadWrite>>,
+ }
+@@ -34,2 +35,10 @@ pub struct RsdHandshake {
+ impl RsdHandshake {
++    /// Keep the discovery stream alive until the last tunnel handshake is freed.
++    /// Dropping the jktcp stream after discovery sends FIN before service setup.
++    pub async fn for_tunnel(mut socket: impl ReadWrite + 'static) -> Result<Self, IdeviceError> {
++        let mut handshake = Self::new(&mut socket).await?;
++        handshake._control_stream = Some(std::sync::Arc::new(socket));
++        Ok(handshake)
++    }
++
+     /// Performs the RSD handshake, identifying this host with
+@@ -182,2 +191,3 @@ impl RsdHandshake {
+             uuid,
++            _control_stream: None,
+         })

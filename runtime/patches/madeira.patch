@@ -552,7 +552,7 @@ index 559c8dd..7079ffa 100644
  
          call.create_thread.type      = APC_CREATE_THREAD;
 diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
-index 06cd0d1..d3a3662 100644
+index 06cd0d1..a0f64a2 100644
 --- a/build/ntdll-unix/virtual_ios.c
 +++ b/build/ntdll-unix/virtual_ios.c
 @@ -12575,6 +12575,7 @@ extern const void *crypt32_unix_call_funcs[];
@@ -669,33 +669,58 @@ index 06cd0d1..d3a3662 100644
      /* ml366: NAME the image whose placement failed. ml365's mmdevapi load
       * returned c0000017 with zero attributable evidence — the [va-scan]
       * FAILED line was storm-gated and nothing tied a placement failure to a
-@@ -34151,6 +34214,25 @@ void ios_reserve_fex_arena(void)
-                 dprintf( 2, "[fex-arena] ml901 %s: moved out of CoreAnimation's range 0x%llx..0x%llx to 0x%llx after %u tries\n",
-                          plan[i].what, ios_layerkit_lo, ios_layerkit_hi, (unsigned long long)addr, tries );
+@@ -33910,12 +33973,14 @@ void ios_reserve_fex_arena(void)
+      * and every one of those died in FEX before its own logging init. A 4GB
+      * reservation has been observed to work, so smaller is worth trying before
+      * giving up -- the failure mode that matters is reserving NOTHING.
++     * Airmai can try 3 GiB before 4 GiB on the constrained hardware layout.
+      * The VM's ceiling is 63GiB, so nothing above that can ever succeed. */
+     static const struct { ULONG_PTR lo, hi; SIZE_T size; const char *what; } plan[] = {
+         { 0x7c00000000ull, 0x7fffffffffull, 0x400000000ull, "hardware high band 16GB"  },
+         { 0x0800000000ull, 0x0fffffffffull, 0x200000000ull, "constrained 8GB"          },
+         { 0x0400000000ull, 0x07ffffffffull, 0x200000000ull, "8GB @16-32G"              },
+         { 0x0200000000ull, 0x03ffffffffull, 0x200000000ull, "8GB @8-16G"               },
++        { 0x0800000000ull, 0x0bffffffffull, 0x0c0000000ull, "3GB @32-48G (Airmai)"     },
+         { 0x0800000000ull, 0x0bffffffffull, 0x100000000ull, "4GB @32-48G"              },
+         { 0x0c00000000ull, 0x0fbfffffffull, 0x100000000ull, "4GB @48-63G"              },
+         { 0x0400000000ull, 0x07ffffffffull, 0x100000000ull, "4GB @16-32G"              },
+@@ -33925,6 +33990,7 @@ void ios_reserve_fex_arena(void)
+     unsigned i;
+     unsigned long long arena_task_max = 0;
+     unsigned long long arena_size_cap = 0;   /* ml995 */
++    BOOL compact_layout;
+
+     if (done) return;
+     done = 1;
+@@ -34066,8 +34132,18 @@ void ios_reserve_fex_arena(void)
          }
-+        /* On the constrained iOS device layout the 4 GiB fallback can consume
-+         * most of the only host window still available to Unity and Metal.
-+         * Airmai's crash traces show a little over 2 GiB used in that arena
-+         * while ordinary host mappings already have no contiguous space.
-+         * Return its last GiB before registering or publishing it, keeping the
-+         * successful placement and leaving room for normal kernel allocations. */
-+        if (i != 0 && size == (4ull << 30) &&
-+            arena_task_max >= 0x7000000000ull && arena_task_max <= 0x7180000000ull &&
-+            addr <= arena_task_max - size && addr + size > ios_layerkit_lo &&
-+            addr < ios_layerkit_hi)
-+        {
-+            const char *compact = getenv( "AIRMAI_COMPACT_FEX_ARENA" );
-+            if (compact && !strcmp( compact, "1" ) &&
-+                mach_vm_deallocate( mach_task_self(), addr + (3ull << 30), 1ull << 30 ) == KERN_SUCCESS)
-+            {
-+                size = 3ull << 30;
-+                dprintf( 2, "[airmai-va] compact FEX arena reserved 3072 MiB\n" );
-+            }
-+        }
-         if (addr < plan[i].lo || addr + size > plan[i].hi)
+     }
+
++    {
++        const char *compact = getenv( "AIRMAI_COMPACT_FEX_ARENA" );
++        compact_layout = compact && !strcmp( compact, "1" ) &&
++                         arena_task_max >= 0x7000000000ull && arena_task_max <= 0x7180000000ull &&
++                         ios_layerkit_hi != 0;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(plan); i++)
+     {
++        /* Reserve the smaller range directly. Holding 4 GiB first can take
++         * nearly all the contiguous host VA left for Unity and Metal. */
++        if (plan[i].size == (3ull << 30) && !compact_layout) continue;
+         if (arena_size_cap && (unsigned long long)plan[i].size > arena_size_cap)
          {
-             /* ml801: an out-of-window placement is NOT automatically wrong.
-@@ -36844,6 +36926,37 @@ static void ios_query_clip_free( char *base, char **region_start, char **region_
+             dprintf( 2, "[fex-arena] ml995 SKIP %s (%llu MB) -- over the %llu MB cap\n",
+@@ -34232,6 +34308,8 @@ void ios_reserve_fex_arena(void)
+                     "PROT_NONE for the process lifetime and registered FEX_ONLY; generic "
+                     "placement cannot allocate here\n",
+                  plan[i].what, base, (unsigned long long)size );
++        if (size == (3ull << 30))
++            dprintf( 2, "[airmai-va] compact FEX arena reserved 3072 MiB\n" );
+         if (size < 0x200000000ull)
+             dprintf( 2, "[fex-arena] ml774 WARNING: only 0x%llx bytes. Sufficient for small "
+                         "guests; heavy titles are expected to exhaust it.\n",
+@@ -36844,6 +36922,37 @@ static void ios_query_clip_free( char *base, char **region_start, char **region_
      if (!ios_query_clip_enabled()) return;
      if (ios_wow_slot_current()) return;
  

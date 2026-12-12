@@ -39,7 +39,7 @@ def main():
     personal = info.get('AirmaiSigningFlavor') == 'personal'
     tunnel = (app / 'PlugIns/AirmaiJITTunnel.appex').is_dir()
     if args.variant == 'personal' and (not personal or tunnel):
-        parser.error('Personal export requires a Personal build with external LocalDevVPN.')
+        parser.error('Personal export requires a Personal build with the Airmai Card loopback proxy.')
     if args.variant == 'nfc' and (personal or not tunnel):
         parser.error('NFC export requires the standard build with the bundled JIT tunnel.')
     required = ['AirmaiDX', 'Assets.car', 'airmai-local-jit.js', 'arm64ec-windows/ntdll.dll',

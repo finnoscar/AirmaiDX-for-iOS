@@ -13,11 +13,11 @@ struct DeviceJITSetupView: View {
     @State private var importingPairing = false
     @State private var importStatus: String?
     @State private var checkFailed = false
-    @State private var vpnCanOpen = false
-    @State private var vpnOpenFailed = false
+    @State private var cardCanOpen = false
+    @State private var cardOpenFailed = false
     var launchContinuation: (() -> Void)?
     var showLaunchFailure = false
-    var vpnIssue: ExternalJITVPN.Connection?
+    var proxyIssue: JITTunnelConnection.Connection?
 
     private var method: JITMethod {
         launchContinuation == nil ? .builtIn : model.configuration.jit.method
@@ -54,7 +54,7 @@ struct DeviceJITSetupView: View {
                     }
                 }
                 if method == .builtIn {
-                    if !JITLocalTunnel.isBundled { localDevVPNSection }
+                    if !JITLocalTunnel.isBundled { airmaiCardProxySection }
                     pairingSections
                     if JITLocalTunnel.isBundled { builtInConnectionSection }
                 } else {
@@ -109,8 +109,8 @@ struct DeviceJITSetupView: View {
             }
             .onChange(of: scenePhase, initial: true) {
                 if scenePhase == .active {
-                    vpnCanOpen = ExternalJITVPN.isInstalled
-                    if vpnCanOpen { vpnOpenFailed = false }
+                    cardCanOpen = AirmaiCardJITProxy.isInstalled
+                    if cardCanOpen { cardOpenFailed = false }
                     if jit.refreshPreparedPool() { checkFailed = false }
                 }
             }
@@ -138,38 +138,36 @@ struct DeviceJITSetupView: View {
         }
     }
 
-    private var localDevVPNSection: some View {
-        Section("LocalDevVPN") {
-            if vpnIssue == .remotePairingPortUnavailable {
-                Label("VPN 可用，iOS 调试服务未响应", systemImage: "exclamationmark.circle")
-                Text("请保持 Wi-Fi 和 LocalDevVPN 连接。如果开启了蜂窝数据，先暂时关闭再重试。若仍失败，请确认系统的开发者模式已开启。")
+    private var airmaiCardProxySection: some View {
+        Section("Airmai Card 数据传输") {
+            if proxyIssue == .remotePairingPortUnavailable {
+                Label("数据传输已开启，但 iOS 调试服务未响应", systemImage: "exclamationmark.circle")
+                Text("请确认系统已开启开发者模式，并保持 Airmai Card 的数据传输处于开启状态。")
                     .font(.footnote).foregroundStyle(.secondary)
-            } else if vpnIssue == .debugPortUnavailable {
-                Label("本机调试端口未响应", systemImage: "exclamationmark.circle")
-                Text("即使 LocalDevVPN 显示已连接，调试端口也可能暂时不可用。请确认 AirmaiDX 的本地网络权限已开启，连接 Wi-Fi 后再试。")
+            } else if proxyIssue == .debugPortUnavailable {
+                Label("数据传输端口未响应", systemImage: "exclamationmark.circle")
+                Text("确认 AirmaiDX 的本地网络权限已开启，连接 Wi-Fi 后再试。")
                     .font(.footnote).foregroundStyle(.secondary)
-            } else if vpnIssue == .noTunnel {
-                Label("未检测到 LocalDevVPN 的调试路由", systemImage: "exclamationmark.circle")
+            } else if proxyIssue == .noTunnel {
+                Label("未检测到 Airmai Card 的数据传输连接", systemImage: "exclamationmark.circle")
             }
-            if vpnCanOpen {
-                Button("打开 LocalDevVPN", systemImage: "arrow.up.forward.app") {
-                    openURL(ExternalJITVPN.connectURL) { accepted in vpnOpenFailed = !accepted }
+            if cardCanOpen {
+                Button("打开 Airmai Card", systemImage: "arrow.up.forward.app") {
+                    openURL(AirmaiCardJITProxy.homeURL) { accepted in cardOpenFailed = !accepted }
                 }
             } else {
-                Link(destination: ExternalJITVPN.storeURL) {
-                    Label("在 App Store 获取 LocalDevVPN", systemImage: "arrow.down.app")
-                }
+                Text("请先安装 Airmai Card，然后在首页开启数据传输。")
             }
-            if vpnOpenFailed {
-                Text("无法打开 LocalDevVPN。请从主屏幕手动打开。")
+            if cardOpenFailed {
+                Text("无法打开 Airmai Card。请从主屏幕手动打开。")
                     .foregroundStyle(.secondary)
             }
-            if vpnIssue == nil && !jit.hasPairing {
-                Text("打开 LocalDevVPN 并连接，然后返回这里完成设备配对。启动游戏时请保持 VPN 连接。")
+            if proxyIssue == nil && !jit.hasPairing {
+                Text("首次启动时，AirmaiDX 会请求 Airmai Card 开启数据传输，然后返回这里完成设备配对。")
             }
-            DisclosureGroup("LocalDevVPN 连不上？") {
-                Text("检查 Wi-Fi 与 AirmaiDX 的本地网络权限。如果正在使用其他 VPN，请先断开它，再连接 LocalDevVPN。请保留 LocalDevVPN 的默认网络设置。")
-                Text("如果 App Store 显示此 App 在当前地区不可用，请先确认你的 Apple ID 所用的 App Store 地区。")
+            DisclosureGroup("数据传输无法连接？") {
+                Text("请确认已在 Airmai Card 首页开启数据传输。如果正在使用其他 VPN，请先断开后重试。")
+                Text("确认开发者模式已开启，并允许 AirmaiDX 使用本地网络。")
             }
         }
     }
@@ -239,24 +237,6 @@ struct DeviceJITSetupView: View {
             Button("打开 AirmaiDX 系统设置") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
-        }
-    }
-}
-
-extension View {
-    func localDevVPNDownloadPrompt(isPresented: Binding<Bool>) -> some View {
-        modifier(LocalDevVPNDownloadPrompt(isPresented: isPresented))
-    }
-}
-
-private struct LocalDevVPNDownloadPrompt: ViewModifier {
-    @Environment(\.openURL) private var openURL
-    @Binding var isPresented: Bool
-
-    func body(content: Content) -> some View {
-        content.alert("需要安装 LocalDevVPN", isPresented: $isPresented) {
-            Button("在 App Store 获取 LocalDevVPN") { openURL(ExternalJITVPN.storeURL) }
-            Button("稍后", role: .cancel) {}
         }
     }
 }

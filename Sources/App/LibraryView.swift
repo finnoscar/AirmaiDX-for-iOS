@@ -178,16 +178,17 @@ private struct HDDLaunchPanel: View {
     @EnvironmentObject private var runtime: WineRuntimeController
     @EnvironmentObject private var jit: LocalJITController
     @State private var setup: Setup?
-    @State private var resume: (id: UUID, mayOpenVPN: Bool)?
+    @State private var resume: (id: UUID, mayOpenProxy: Bool)?
     @State private var showingJITGuide = false
-    @State private var showingVPNDownload = false
-    @State private var awaitingVPNReturn: UUID?
-    @State private var leftForVPN = false
-    @State private var checkingVPN = false
+    @State private var awaitingProxyReturn: UUID?
+    @State private var pendingProxyRequest: UUID?
+    @State private var resumeAfterProxy: (id: UUID, connected: Bool)?
+    @State private var leftForCard = false
+    @State private var checkingProxy = false
 
     private enum Setup: Identifiable {
         case network(UUID, NetworkSettings)
-        case jit(UUID, showFailure: Bool, vpnIssue: ExternalJITVPN.Connection? = nil)
+        case jit(UUID, showFailure: Bool, proxyIssue: JITTunnelConnection.Connection? = nil)
 
         var id: String {
             switch self {
@@ -197,7 +198,7 @@ private struct HDDLaunchPanel: View {
         }
     }
 
-    private var usesExternalVPN: Bool {
+    private var usesAirmaiCardProxy: Bool {
         !runtime.poolReady && model.configuration.jit.method == .builtIn && !JITLocalTunnel.isBundled
             && SigningCapabilities.current.allowsDebugger != false
     }
@@ -210,8 +211,8 @@ private struct HDDLaunchPanel: View {
                 Text(runtime.status).font(.callout).foregroundStyle(.secondary)
             }
             if !runtime.poolReady {
-                if checkingVPN {
-                    ProgressView("正在检查本机调试连接…")
+                if checkingProxy {
+                    ProgressView("正在检查数据传输连接…")
                 } else if jit.busy {
                     ProgressView(jit.status)
                 } else {
@@ -240,7 +241,7 @@ private struct HDDLaunchPanel: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.managingHDD || !model.hasManagedHDD || !runtime.linked || runtime.running || runtime.starting
-                      || jit.busy || checkingVPN || awaitingVPNReturn != nil)
+                      || jit.busy || checkingProxy || awaitingProxyReturn != nil)
             if !runtime.linked {
                 Text("此构建未包含完整的 Windows 运行内核。")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -249,27 +250,43 @@ private struct HDDLaunchPanel: View {
                 SupportExportButton().font(.callout)
             }
             if !JITLocalTunnel.isBundled && !runtime.poolReady {
-                Button("LocalDevVPN 与设备配对", systemImage: "questionmark.circle") { showingJITGuide = true }
-                    .disabled(jit.busy || checkingVPN || awaitingVPNReturn != nil || runtime.starting || runtime.running)
+                Button("数据传输与设备配对", systemImage: "questionmark.circle") { showingJITGuide = true }
+                    .disabled(jit.busy || checkingProxy || awaitingProxyReturn != nil || runtime.starting || runtime.running)
             }
         }
-        .localDevVPNDownloadPrompt(isPresented: $showingVPNDownload)
         .onChange(of: scenePhase) { _, phase in
-            guard let id = awaitingVPNReturn else { return }
             if phase != .active {
-                leftForVPN = true
-            } else if leftForVPN {
-                awaitingVPNReturn = nil
-                leftForVPN = false
-                launch(id, mayOpenVPN: false, returningFromVPN: true)
+                if awaitingProxyReturn != nil { leftForCard = true }
+                return
+            }
+            if let resumed = resumeAfterProxy {
+                resumeAfterProxy = nil
+                if resumed.connected {
+                    launch(resumed.id, mayOpenProxy: false, returningFromCard: true)
+                } else {
+                    setup = .jit(resumed.id, showFailure: false, proxyIssue: .noTunnel)
+                }
+            } else if let id = awaitingProxyReturn, leftForCard, pendingProxyRequest == nil {
+                awaitingProxyReturn = nil
+                leftForCard = false
+                launch(id, mayOpenProxy: false, returningFromCard: true)
             }
         }
-        .task(id: awaitingVPNReturn) {
-            guard let id = awaitingVPNReturn else { return }
-            do { try await Task.sleep(for: .seconds(6)) } catch { return }
-            guard awaitingVPNReturn == id, !leftForVPN, scenePhase == .active else { return }
-            awaitingVPNReturn = nil
-            launch(id, mayOpenVPN: false, returningFromVPN: true)
+        .onChange(of: jit.airmaiCardProxyReturn) { _, result in
+            guard let result, result.requestID == pendingProxyRequest,
+                  let id = awaitingProxyReturn else { return }
+            pendingProxyRequest = nil
+            awaitingProxyReturn = nil
+            leftForCard = false
+            if scenePhase == .active {
+                if result.connected {
+                    launch(id, mayOpenProxy: false, returningFromCard: true)
+                } else {
+                    setup = .jit(id, showFailure: false, proxyIssue: .noTunnel)
+                }
+            } else {
+                resumeAfterProxy = (id, result.connected)
+            }
         }
         .sheet(isPresented: $showingJITGuide) { DeviceJITSetupView() }
         .sheet(item: $setup, onDismiss: resumeLaunch) { step in
@@ -290,11 +307,11 @@ private struct HDDLaunchPanel: View {
                         setup = nil
                     }
                 }
-            case .jit(let id, let showFailure, let vpnIssue):
+            case .jit(let id, let showFailure, let proxyIssue):
                 DeviceJITSetupView(launchContinuation: {
-                    resume = (id, vpnIssue == nil && !showFailure)
+                    resume = (id, proxyIssue == nil && !showFailure)
                     setup = nil
-                }, showLaunchFailure: showFailure, vpnIssue: vpnIssue)
+                }, showLaunchFailure: showFailure, proxyIssue: proxyIssue)
             }
         }
     }
@@ -302,12 +319,12 @@ private struct HDDLaunchPanel: View {
     private func resumeLaunch() {
         guard let next = resume else { return }
         resume = nil
-        launch(next.id, mayOpenVPN: next.mayOpenVPN)
+        launch(next.id, mayOpenProxy: next.mayOpenProxy)
     }
 
-    private func launch(_ id: UUID, mayOpenVPN: Bool = true, returningFromVPN: Bool = false) {
-        guard !model.managingHDD, model.importedHDD?.id == id, awaitingVPNReturn == nil,
-              !runtime.running, !runtime.starting, !jit.busy, !checkingVPN else { return }
+    private func launch(_ id: UUID, mayOpenProxy: Bool = true, returningFromCard: Bool = false) {
+        guard !model.managingHDD, model.importedHDD?.id == id, awaitingProxyReturn == nil,
+              !runtime.running, !runtime.starting, !jit.busy, !checkingProxy else { return }
         let method = model.configuration.jit.method
         if !runtime.poolReady, SigningCapabilities.current.allowsDebugger != false,
            method != .builtIn || !jit.hasPairing {
@@ -315,8 +332,8 @@ private struct HDDLaunchPanel: View {
             setup = .jit(id, showFailure: false)
             return
         }
-        let checkVPN = usesExternalVPN
-        checkingVPN = checkVPN
+        let checkProxy = usesAirmaiCardProxy
+        checkingProxy = checkProxy
         Task {
             @MainActor func launchIsCurrent() -> Bool {
                 model.importedHDD?.id == id && !model.managingHDD && scenePhase == .active
@@ -324,12 +341,12 @@ private struct HDDLaunchPanel: View {
             }
 
             var remotePairingPort: UInt16?
-            if checkVPN {
-                let check = await ExternalJITVPN.waitForConnection(afterReturn: returningFromVPN)
-                checkingVPN = false
+            if checkProxy {
+                let check = await JITTunnelConnection.waitForConnection(afterReturn: returningFromCard)
+                checkingProxy = false
                 guard launchIsCurrent() else { return }
                 if check.connection != .reachable, !runtime.poolReady {
-                    requestVPNHelp(id, connection: check.connection, mayOpenVPN: mayOpenVPN)
+                    requestProxyHelp(id, connection: check.connection, mayOpenProxy: mayOpenProxy)
                     return
                 }
                 remotePairingPort = check.remotePairingPort
@@ -345,13 +362,13 @@ private struct HDDLaunchPanel: View {
                     return
                 }
                 didRetry = true
-                checkingVPN = true
+                checkingProxy = true
                 SupportLogs.shared.record(.setup, "rediscoveringRemotePairingPort")
-                let check = await ExternalJITVPN.waitForConnection(afterReturn: false)
-                checkingVPN = false
+                let check = await JITTunnelConnection.waitForConnection(afterReturn: false)
+                checkingProxy = false
                 guard launchIsCurrent() else { return }
                 if check.connection != .reachable, !runtime.poolReady {
-                    requestVPNHelp(id, connection: check.connection, mayOpenVPN: false, preserveSetupLog: true)
+                    requestProxyHelp(id, connection: check.connection, mayOpenProxy: false, preserveSetupLog: true)
                     return
                 }
                 remotePairingPort = check.remotePairingPort
@@ -361,23 +378,26 @@ private struct HDDLaunchPanel: View {
         }
     }
 
-    private func requestVPNHelp(_ id: UUID, connection: ExternalJITVPN.Connection, mayOpenVPN: Bool, preserveSetupLog: Bool = false) {
-        SupportLogs.shared.record(.setup, "needsSetup", details: ["step": "localDevVPN", "connection": connection.rawValue], reset: !preserveSetupLog)
-        guard connection == .noTunnel, mayOpenVPN else {
-            setup = .jit(id, showFailure: false, vpnIssue: connection)
+    private func requestProxyHelp(_ id: UUID, connection: JITTunnelConnection.Connection, mayOpenProxy: Bool, preserveSetupLog: Bool = false) {
+        SupportLogs.shared.record(.setup, "needsSetup", details: ["step": "airmaiCardLoopbackProxy", "connection": connection.rawValue], reset: !preserveSetupLog)
+        guard connection == .noTunnel, mayOpenProxy else {
+            setup = .jit(id, showFailure: false, proxyIssue: connection)
             return
         }
-        guard ExternalJITVPN.isInstalled else {
-            showingVPNDownload = true
+        let requestID = UUID()
+        guard let url = AirmaiCardJITProxy.enableURL(requestID: requestID) else {
+            setup = .jit(id, showFailure: false, proxyIssue: connection)
             return
         }
-        awaitingVPNReturn = id
-        leftForVPN = false
-        openURL(ExternalJITVPN.connectURL) { accepted in
-            guard !accepted, awaitingVPNReturn == id else { return }
-            awaitingVPNReturn = nil
-            leftForVPN = false
-            setup = .jit(id, showFailure: false, vpnIssue: connection)
+        awaitingProxyReturn = id
+        pendingProxyRequest = requestID
+        leftForCard = false
+        openURL(url) { accepted in
+            guard !accepted, awaitingProxyReturn == id else { return }
+            awaitingProxyReturn = nil
+            pendingProxyRequest = nil
+            leftForCard = false
+            setup = .jit(id, showFailure: false, proxyIssue: connection)
         }
     }
 }

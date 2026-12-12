@@ -51,13 +51,10 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
 struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var jit: LocalJITController
     @EnvironmentObject private var runtime: WineRuntimeController
-    @AppStorage("didOfferLocalDevVPN") private var didOfferLocalDevVPN = false
     @State private var selection: AppSection? = .library
-    @State private var showingVPNDownload = false
     @State private var showingHDDPicker = false
 
     private var canManageHDD: Bool {
@@ -78,19 +75,6 @@ struct RootView: View {
             model.handleHDDSelection(result, canImport: canManageHDD)
         } onCancellation: {
             model.cancelHDDSelection()
-        }
-        .localDevVPNDownloadPrompt(isPresented: $showingVPNDownload)
-        .onChange(of: scenePhase, initial: true) {
-            #if !targetEnvironment(simulator)
-            guard scenePhase == .active, !JITLocalTunnel.isBundled, !jit.hasPairing, !runtime.poolReady,
-                  !didOfferLocalDevVPN, !ExternalJITVPN.isInstalled else { return }
-            #if DEBUG
-            let environment = ProcessInfo.processInfo.environment
-            guard environment["AIRMAI_PROBE_MODE"] == nil, environment["AIRMAI_WINDOWS_PROBE"] == nil else { return }
-            #endif
-            didOfferLocalDevVPN = true
-            showingVPNDownload = true
-            #endif
         }
     }
 

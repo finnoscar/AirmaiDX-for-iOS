@@ -13,6 +13,12 @@ struct LocalJITRequest: Codable {
         let message: String
         var failure: Failure?
         var canRetryConnection: Bool?
+        var stage: Stage?
+    }
+
+    enum Stage: String, Codable, Sendable {
+        case helper, checkingReachability, checkingDDI, downloadingDDI, mountingDDI, verifyingDDI, connectingDebugger
+        case creatingRSDTunnel, queryingInstalledDDI, connectingRemoteServer, connectingDebugProxy
     }
 
     enum Failure: String, Codable {

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Threading;
+using System.Net;
 using MelonLoader;
 using HarmonyLib;
 
@@ -75,6 +76,7 @@ public sealed class AirmaiMobileInput : MelonMod {
         AirmaiNetworkStatus.Sample();
         AirmaiInputContext.Publish();
         AirmaiMobileLED.Sample();
+        AirmaiVirtualCoin.Poll();
         if (!initialized) return;
         if (!failed && (!auxReady || button == null) && DateTime.UtcNow >= nextRegistration) {
             nextRegistration = DateTime.UtcNow.AddSeconds(1);
@@ -152,6 +154,40 @@ public sealed class AirmaiMobileInput : MelonMod {
                 File.WriteAllText(Root + "select-ready", "select");
             }
         } catch (Exception e) { failed = true; Log("Button provider unavailable: " + e.GetType().Name); }
+    }
+}
+
+// AquaMai owns the credit buffer. Use its local authenticated endpoint instead
+// of guessing at game internals or injecting a synthetic JVS coin pulse.
+public static class AirmaiVirtualCoin {
+    const string Root = @"C:\AirmaiMobile\";
+    static DateTime seen;
+    static DateTime nextRetry;
+    static bool busy;
+    public static void Poll() {
+        if (busy) return;
+        try {
+            DateTime stamp = File.GetLastWriteTimeUtc(Root + "coin-request");
+            if (stamp <= seen || stamp < DateTime.UtcNow.AddSeconds(-2) || DateTime.UtcNow < nextRetry) return;
+            busy = true;
+            string password = File.ReadAllText(Root + "coin-password").Trim();
+            var request = (HttpWebRequest)WebRequest.Create(
+                "http://127.0.0.1:7654/add?password=" + Uri.EscapeDataString(password));
+            request.Timeout = 1000;
+            request.ReadWriteTimeout = 1000;
+            using (var response = (HttpWebResponse)request.GetResponse()) {
+                if ((int)response.StatusCode >= 200 && (int)response.StatusCode < 300) {
+                    seen = stamp;
+                    File.WriteAllText(Root + "coin-ready", DateTime.UtcNow.Ticks.ToString());
+                }
+            }
+        } catch (WebException error) {
+            nextRetry = DateTime.UtcNow.AddMilliseconds(500);
+            try { File.AppendAllText(Root + "input.log", "Coin bridge: " + error.Status + Environment.NewLine); } catch (IOException) { }
+        } catch (Exception error) {
+            nextRetry = DateTime.UtcNow.AddMilliseconds(500);
+            try { File.AppendAllText(Root + "input.log", "Coin bridge unavailable: " + error.GetType().Name + Environment.NewLine); } catch (IOException) { }
+        } finally { busy = false; }
     }
 }
 

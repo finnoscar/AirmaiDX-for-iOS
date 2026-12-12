@@ -32,6 +32,8 @@ final class MobileGameIO: NSObject {
     private var session: NFCTagReaderSession?
     private var receipt: Task<Void, Never>?
     private var remoteCardTicket: UInt64?
+    private var coinDelivery: Task<Void, Never>?
+    private var lastCoinRequest = Date.distantPast
     private var prompt = GameCardPrompt()
     private var activeTicket: UInt64?
     private(set) var cardPageTicket: UInt64?
@@ -39,6 +41,7 @@ final class MobileGameIO: NSObject {
     private(set) var scanTrigger: String?
     private(set) var readerEnabled = false
     var onCardStatus: ((String?) -> Void)?
+    var onCoinStatus: ((String?) -> Void)?
     var onNFCUnavailable: ((_ manual: Bool) -> Void)?
     var currentCardTicket: UInt64 { directory.flatMap(Self.readCardTicket(in:)) ?? 0 }
     private var qrInbox: MobileQRInbox?
@@ -111,6 +114,34 @@ final class MobileGameIO: NSObject {
         }
     }
 
+    /// The guest adapter forwards this one-shot request to AquaMai's local,
+    /// authenticated credit endpoint. It never enters the playfield touch mask.
+    func addCoin() {
+        guard let directory else {
+            onCoinStatus?(String(localized: "投币服务尚未就绪。"))
+            return
+        }
+        guard coinDelivery == nil, Date().timeIntervalSince(lastCoinRequest) > 0.5 else { return }
+        lastCoinRequest = Date()
+        onCoinStatus?(String(localized: "正在投币…"))
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("coin-ready"))
+        try? Data(UUID().uuidString.utf8).write(
+            to: directory.appendingPathComponent("coin-request"), options: .atomic)
+        coinDelivery = Task { [weak self] in
+            for _ in 0..<20 {
+                guard let self, !Task.isCancelled else { return }
+                if Self.ready("coin-ready", in: directory) {
+                    self.coinDelivery = nil
+                    self.onCoinStatus?(String(localized: "已添加一次点数。"))
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            self?.coinDelivery = nil
+            self?.onCoinStatus?(String(localized: "投币服务未响应，请确认 AquaMai 已加载。"))
+        }
+    }
+
     func releaseTouch() {
         selectRelease?.cancel(); selectRelease = nil
         selectHeld = false
@@ -126,6 +157,7 @@ final class MobileGameIO: NSObject {
 
     func stop() {
         qrInbox?.stop(); qrInbox = nil; qrPageTicket = 0
+        coinDelivery?.cancel(); coinDelivery = nil
         releaseTouch()
         let previous = session
         session = nil
@@ -133,12 +165,14 @@ final class MobileGameIO: NSObject {
         remoteCardTicket = nil
         previous?.invalidate()
         if let directory { try? FileManager.default.removeItem(at: directory.appendingPathComponent("card")) }
+        if let directory { try? FileManager.default.removeItem(at: directory.appendingPathComponent("coin-request")) }
         readerEnabled = false; directory = nil; touchFile = nil
         prompt = GameCardPrompt()
         cardPageTicket = nil; activeTicket = nil
         scanDiagnostic = "idle"
         scanTrigger = nil
         onCardStatus?(nil)
+        onCoinStatus?(nil)
     }
 
     private func setState(_ state: UInt64) {

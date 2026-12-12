@@ -10,7 +10,7 @@ final class AirmaiJITHelperHandler: NSObject, NSExtensionRequestHandling {
         let data = (context.inputItems.first as? NSExtensionItem)?.userInfo?[LocalJITRequest.requestKey] as? Data
         Self.queue.async {
             let response: LocalJITRequest.Response
-            let reachedDebugPhase = Mutex(false)
+            let lastStage = Mutex(LocalJITRequest.Stage.helper)
             do {
                 guard let data else { throw CocoaError(.fileReadCorruptFile) }
                 let request = try JSONDecoder().decode(LocalJITRequest.self, from: data)
@@ -23,12 +23,22 @@ final class AirmaiJITHelperHandler: NSObject, NSExtensionRequestHandling {
                 let pairing = root.appendingPathComponent(UUID().uuidString + ".plist")
                 try request.pairing.write(to: pairing, options: [.atomic, .completeFileProtection])
                 defer { try? FileManager.default.removeItem(at: pairing) }
-                let configuration: StikJIT.Configuration = request.remotePairingPort.map { .init(rsdPort: $0) } ?? .default
+                let configuration: StikJIT.Configuration = request.remotePairingPort.map { .init(rsdPort: $0, automaticallyDiscoverRSDPort: false) } ?? .default
                 try StikJIT.enableJIT(targetPID: request.pid, pairingFile: pairing,
                     ddiPaths: DDIPaths.default(in: root), configuration: configuration,
                     script: .customBase64(request.script), forceScript: true,
                     preparationProgress: { stage in
-                        if case .ready = stage { reachedDebugPhase.withLock { $0 = true } }
+                        lastStage.withLock { current in
+                            switch stage {
+                            case .checkingReachability: current = .checkingReachability
+                            case .checkingDDI: current = .checkingDDI
+                            case .downloadingDDI: current = .downloadingDDI
+                            case .mountingDDI: current = .mountingDDI
+                            case .verifyingDDI: current = .verifyingDDI
+                            case .ready: current = .connectingDebugger
+                            @unknown default: current = .helper
+                            }
+                        }
                         NSLog("[AirmaiJIT] %@", String(describing: stage))
                     }, progress: { NSLog("[AirmaiJIT] %@", $0) })
                 response = .init(success: true, message: "Debugger detached")
@@ -36,9 +46,27 @@ final class AirmaiJITHelperHandler: NSObject, NSExtensionRequestHandling {
                 let category = Self.category(error)
                 // Only the host can validate a fresh route before trying again.
                 // Once preparation completes, the debugger could have started the script.
-                let canRetry = category == .connection && !reachedDebugPhase.withLock({ $0 })
+                var stage = lastStage.withLock { $0 }
+                if stage == .checkingDDI {
+                    let reason = error.localizedDescription
+                    if reason.contains("failed to create RSD tunnel") {
+                        stage = .creatingRSDTunnel
+                    } else if reason.contains("failed to query installed DDI cryptex") {
+                        stage = .queryingInstalledDDI
+                    }
+                }
+                if stage == .connectingDebugger {
+                    let reason = error.localizedDescription
+                    if reason.contains("failed to connect remote server") {
+                        stage = .connectingRemoteServer
+                    } else if reason.contains("failed to connect debug proxy") {
+                        stage = .connectingDebugProxy
+                    }
+                }
+                // Rediscovering the pairing port cannot repair a service on an established tunnel.
+                let canRetry = category == .connection && (stage == .checkingReachability || stage == .creatingRSDTunnel)
                 response = .init(success: false, message: error.localizedDescription,
-                                 failure: category, canRetryConnection: canRetry)
+                                 failure: category, canRetryConnection: canRetry, stage: stage)
             }
             let item = NSExtensionItem()
             item.userInfo = [LocalJITRequest.responseKey: (try? JSONEncoder().encode(response)) ?? Data()]

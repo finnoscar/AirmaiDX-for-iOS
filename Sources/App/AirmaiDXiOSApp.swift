@@ -18,7 +18,10 @@ struct AirmaiDXiOSApp: App {
                 .environmentObject(runtime)
                 .environmentObject(localJIT)
                 .preferredColorScheme(.dark)
-                .onOpenURL { runtime.receiveCardAppURL($0) }
+                .onOpenURL {
+                    runtime.receiveCardAppURL($0)
+                    localJIT.receiveAirmaiCardProxyReturn($0)
+                }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     runtime.setPhoneReaderForeground(phase != .background)
                 }
@@ -50,7 +53,18 @@ struct AirmaiDXiOSApp: App {
                     }
                     if let probe = environment["AIRMAI_WINDOWS_PROBE"] {
                         if probe == "game", let rawID = environment["AIRMAI_HDD_ID"], let id = UUID(uuidString: rawID) {
-                            if !runtime.poolReady, !(await localJIT.prepare(using: model.configuration.jit.method)) {
+                            let method = model.configuration.jit.method
+                            var port: UInt16?
+                            if !runtime.poolReady, method == .builtIn, !JITLocalTunnel.isBundled {
+                                let check = await JITTunnelConnection.waitForConnection(afterReturn: false)
+                                guard check.connection == .reachable else {
+                                    SupportLogs.shared.record(.setup, "failed", details: ["step": check.connection.rawValue], reset: true)
+                                    model.alertMessage = localJIT.launchRequirement(using: method)
+                                    return
+                                }
+                                port = check.remotePairingPort
+                            }
+                            if !runtime.poolReady, !(await localJIT.prepare(using: method, externalRemotePairingPort: port)) {
                                 model.alertMessage = localJIT.status
                                 return
                             }
@@ -91,6 +105,7 @@ private struct WineGameScreen: View {
                 let playable = runtime.running && runtime.hasFrame
                 let canStart = playable && runtime.selectReady
                 let canScan = playable && (runtime.nfcEnabled || runtime.qrAvailable || runtime.phoneReaderPage)
+                let canAddCoin = playable && runtime.coinEnabled
                 let showsExternal = WineDisplayRouter.shared.output != nil
                 let canSwitchLayout = playable && window.isWide && !showsExternal
                 WineMetalSurface(size: runtime.surfaceSize,
@@ -105,7 +120,8 @@ private struct WineGameScreen: View {
                     .ignoresSafeArea(.container, edges: isPad ? [] : [.top, .bottom])
                     .safeAreaInset(edge: .trailing, spacing: 0) {
                         if window.usesSideControls && playable {
-                            sideControls(canStart: canStart, canScan: canScan, canSwitchLayout: canSwitchLayout)
+                            sideControls(canStart: canStart, canScan: canScan,
+                                         canAddCoin: canAddCoin, canSwitchLayout: canSwitchLayout)
                         }
                     }
                     .overlay(alignment: .bottom) {
@@ -118,17 +134,27 @@ private struct WineGameScreen: View {
                         }
                     }
                     .overlay(alignment: .topLeading) {
-                        if let status = runtime.cardStatus, runtime.running {
-                            Text(status)
-                                .font(.footnote)
-                                .padding(8)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                                .padding()
-                                .allowsHitTesting(false)
-                        } else if runtime.phoneReaderPage {
-                            Button("用 iPhone 刷卡", systemImage: "iphone.radiowaves.left.and.right") { showPhoneReader = true }
-                                .buttonStyle(.bordered)
-                                .padding()
+                        if runtime.running {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if let status = runtime.coinStatus {
+                                    Text(status)
+                                        .font(.footnote)
+                                        .padding(8)
+                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                                        .allowsHitTesting(false)
+                                }
+                                if let status = runtime.cardStatus {
+                                    Text(status)
+                                        .font(.footnote)
+                                        .padding(8)
+                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                                        .allowsHitTesting(false)
+                                } else if runtime.phoneReaderPage {
+                                    Button("用 iPhone 刷卡", systemImage: "iphone.radiowaves.left.and.right") { showPhoneReader = true }
+                                        .buttonStyle(.bordered)
+                                }
+                            }
+                            .padding()
                         }
                     }
                     .toolbar {
@@ -141,10 +167,12 @@ private struct WineGameScreen: View {
                             canReturn: !runtime.running && !runtime.starting,
                             canStart: !window.usesSideControls && canStart,
                             canScan: !window.usesSideControls && canScan,
+                            canAddCoin: !window.usesSideControls && canAddCoin,
                             canSwitchLayout: !window.usesSideControls && canSwitchLayout,
                             showFullCabinet: $showFullCabinet,
                             close: { runtime.presenting = false },
-                            start: runtime.selectPlayer, cardButton: cardButton)
+                            start: runtime.selectPlayer, coin: runtime.addCoin,
+                            cardButton: cardButton)
                     }
             }
             .background(.black, ignoresSafeAreaEdges: .all)
@@ -216,7 +244,8 @@ private struct WineGameScreen: View {
         }
     }
 
-    private func sideControls(canStart: Bool, canScan: Bool, canSwitchLayout: Bool) -> some View {
+    private func sideControls(canStart: Bool, canScan: Bool, canAddCoin: Bool,
+                              canSwitchLayout: Bool) -> some View {
         VStack(spacing: 8) {
             if canStart {
                 Button("开始", systemImage: "play.fill", action: runtime.selectPlayer)
@@ -224,6 +253,11 @@ private struct WineGameScreen: View {
             }
             if canScan {
                 cardButton.frame(minWidth: 44, minHeight: 44)
+            }
+            if canAddCoin {
+                Button("投币", systemImage: "circle.badge.plus", action: runtime.addCoin)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityHint("为当前游戏添加一次点数")
             }
             if canSwitchLayout {
                 Button(showFullCabinet ? LocalizedStringKey("只显示游戏圆盘") : LocalizedStringKey("显示完整机台"),
@@ -281,10 +315,12 @@ private struct WineGameToolbar: ToolbarContent {
     let canReturn: Bool
     let canStart: Bool
     let canScan: Bool
+    let canAddCoin: Bool
     let canSwitchLayout: Bool
     @Binding var showFullCabinet: Bool
     let close: () -> Void
     let start: () -> Void
+    let coin: () -> Void
     let cardButton: WineGameCardButton
 
     var body: some ToolbarContent {
@@ -301,6 +337,12 @@ private struct WineGameToolbar: ToolbarContent {
         if canScan {
             ToolbarItem(placement: .topBarTrailing) {
                 cardButton
+            }
+        }
+        if canAddCoin {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("投币", systemImage: "circle.badge.plus", action: coin)
+                    .accessibilityHint("为当前游戏添加一次点数")
             }
         }
         if canSwitchLayout {

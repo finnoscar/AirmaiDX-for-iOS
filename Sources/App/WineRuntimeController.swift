@@ -38,6 +38,8 @@ final class WineRuntimeController: ObservableObject {
     @Published private(set) var surfaceSize = CGSize(width: 1080, height: 1920)
     @Published private(set) var mobileTouchEnabled = false
     @Published private(set) var cabinetKeyboardEnabled = false
+    @Published private(set) var coinEnabled = false
+    @Published private(set) var coinStatus: String?
     @Published private(set) var navigationTouch = false
     @Published private(set) var nfcEnabled = false
     @Published private(set) var qrAvailable = false
@@ -87,6 +89,7 @@ final class WineRuntimeController: ObservableObject {
     func releaseMobileTouch() { mobileIO.releaseScreenTouch() }
     func setCabinetKeys(_ state: UInt64) { mobileIO.setCabinetKeys(state) }
     func selectPlayer() { mobileIO.select() }
+    func addCoin() { mobileIO.addCoin() }
     func scanAime() {
         if nfcEnabled && !localNFCFailed { mobileIO.scan() }
         else { scanUsingCardApp() }
@@ -233,6 +236,8 @@ final class WineRuntimeController: ObservableObject {
             mobileIO.stop()
             mobileTouchEnabled = false
             cabinetKeyboardEnabled = false
+            coinEnabled = false
+            coinStatus = nil
             nfcEnabled = false
             phoneReaderPage = false
             qrAvailable = false; qrScannerTicket = nil; qrPrompt = GameCardPrompt()
@@ -299,12 +304,16 @@ final class WineRuntimeController: ObservableObject {
                     adapter: adapter, touch: needsInput,
                     reader: readerResource, qrCamera: canUseCamera,
                     omitLegacyDesktopMods: omitDesktopMods, skipLegacyAquaMaiCommon: skipLegacyAquaMaiCommon,
+                    freePlay: configuration.compatibility.enableAquaMai
+                        && configuration.compatibility.freePlay,
+                    coinBridge: configuration.compatibility.enableAquaMai,
                     legacyBootTrace: traceLegacyBoot)
             }.value
             legacyCRT = presentation.usesLegacyWineCRT
             repairedLegacyDaemon = presentation.repairedLegacyDaemon
             daemonSHA256 = presentation.daemonSHA256
             omittedDesktopModCount = presentation.omittedDesktopModCount
+            coinEnabled = presentation.coinEnabled
             if legacyCRT {
                 for library in ["msvcr110", "msvcp110"] {
                     guard resources.url(forResource: library, withExtension: "dll", subdirectory: "RuntimeProbes/LegacyCRT") != nil else {
@@ -315,6 +324,7 @@ final class WineRuntimeController: ObservableObject {
             let windowsPackage = presentation.package
             if let directory = presentation.ioDirectory {
                 mobileIO.onCardStatus = { [weak self] in self?.cardStatus = $0 }
+                mobileIO.onCoinStatus = { [weak self] in self?.coinStatus = $0 }
                 mobileTouchEnabled = presentation.touchEnabled && configuration.cabinet.touchEnabled
                 cabinetKeyboardEnabled = presentation.touchEnabled && configuration.cabinet.keyboardFallback
                 await mobileIO.configure(directory: directory, touch: presentation.touchEnabled, reader: presentation.readerEnabled, qr: presentation.qrEnabled)

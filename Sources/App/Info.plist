@@ -36,7 +36,6 @@
 	</dict></array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
-		<string>localdevvpn</string>
 		<string>airmaicard</string>
 		<string>airmai-card</string>
 		<string>airmaicard-scan-v1</string>

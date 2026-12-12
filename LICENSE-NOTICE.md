@@ -17,9 +17,18 @@ Local FEXBridge changes join the diagnostic watchdog before releasing its
 referenced state and correct two diagnostic format strings. The debug adapter
 retains the Xcode debugserver fallback. The local JIT path uses a separate
 AirmaiJITHelper extension and the bundled StikJIT framework (MPL-2.0; licence
-in Resources/Licenses). Matching source: StikDebug/StikJIT tag 1.9.0
-(https://github.com/StikDebug/StikJIT/tree/1.9.0). The framework also contains
-MIT-licensed idevice; its licence is retained in Resources/Licenses. Matching
+in Resources/Licenses). Matching source: StikDebug/StikJIT tag 2.0.1
+(https://github.com/StikDebug/StikJIT/tree/2.0.1). The iOS framework in
+`Tools/StikJIT-2.0.1-e564574-ios.zip` uses MIT-licensed idevice
+(https://github.com/jkcoxson/idevice/tree/e5645743f651de4977b766ea7ba8b009d89ba3f9).
+Apply `Tools/idevice-rsd-lifetime.patch` at the idevice repository root
+to retain the RSD control stream while the tunnel is in use.
+Build idevice-ffi with Rust 1.96.0, IPHONEOS_DEPLOYMENT_TARGET=17.4 and
+`cargo build --release --locked --target aarch64-apple-ios --no-default-features --features full,ring -p idevice-ffi`.
+Copy the release libidevice_ffi.a and ffi/idevice.h into StikJIT's idevice/
+directory before generating the XcodeGen project and building StikJIT for
+Release-iphoneos. The archive includes the Swift interfaces and omits
+compiler-specific serialized modules. The idevice licence is retained in Resources/Licenses. Matching
 StikJIT source must accompany redistribution of that framework. Airmai's debugger script implements the RX allocation /
 native per-page preparation protocol also used by Henge
 (https://github.com/Leviidev/Henge); Henge source is not embedded.

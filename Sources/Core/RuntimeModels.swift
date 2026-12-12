@@ -114,10 +114,29 @@ public struct GameCompatibilitySettings: Codable, Equatable, Sendable {
     public var enableAquaMai = true
     public var enableSegatools = true
     public var guestMode = true
+    /// Applied to the disposable session copy, so imported HDD data stays untouched.
+    public var freePlay = true
     public var locale = "ja-JP"
     public var audioLatencyMilliseconds = 20
     public var wineDebugChannels = "-all"
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case enableMelonLoader, enableAquaMai, enableSegatools, guestMode, freePlay
+        case locale, audioLatencyMilliseconds, wineDebugChannels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enableMelonLoader = try values.decode(Bool.self, forKey: .enableMelonLoader)
+        enableAquaMai = try values.decode(Bool.self, forKey: .enableAquaMai)
+        enableSegatools = try values.decode(Bool.self, forKey: .enableSegatools)
+        guestMode = try values.decode(Bool.self, forKey: .guestMode)
+        freePlay = try values.decodeIfPresent(Bool.self, forKey: .freePlay) ?? true
+        locale = try values.decode(String.self, forKey: .locale)
+        audioLatencyMilliseconds = try values.decode(Int.self, forKey: .audioLatencyMilliseconds)
+        wineDebugChannels = try values.decode(String.self, forKey: .wineDebugChannels)
+    }
 }
 
 public struct JITSettings: Codable, Equatable, Sendable {
@@ -289,6 +308,43 @@ public struct SettingsDocument: Sendable {
             lines.insert(key + " = " + value, at: next); return
         }
         lines.append(contentsOf: ["", "[\(section)]", key + " = " + value])
+    }
+
+    /// Makes a TOML table active and clears a section-level Disabled flag while
+    /// preserving the user's other keys and comments in the session copy.
+    public mutating func enableTOMLSection(_ section: String) {
+        guard isTOML else { return }
+        let matches = sections.indices.filter {
+            sections[$0].name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(section) == .orderedSame
+        }
+        guard let index = matches.first(where: { !sections[$0].commented }) ?? matches.first else {
+            set(section: section, key: "Disabled", value: "false")
+            return
+        }
+        let found = sections[index]
+        if found.commented {
+            let raw = lines[found.line]
+            let leading = String(raw.prefix { $0 == " " || $0 == "\t" })
+            lines[found.line] = leading + "[\(found.name)]"
+        }
+        let end = sections.dropFirst(index + 1).first?.line ?? lines.count
+        // A Disabled key before the first active heading applies to the active
+        // section before the commented one, so choose the table that follows it.
+        let start = lines[(found.line + 1)..<end].firstIndex { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            return !trimmed.isEmpty && !trimmed.hasPrefix("#") && !trimmed.hasPrefix(";")
+        } ?? found.line + 1
+        for lineIndex in start..<end {
+            let raw = lines[lineIndex]
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.hasPrefix("#"), !trimmed.hasPrefix(";"),
+                  let equals = trimmed.firstIndex(of: "=") else { continue }
+            let key = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
+            if key.caseInsensitiveCompare("Disabled") == .orderedSame {
+                let leading = String(raw.prefix { $0 == " " || $0 == "\t" })
+                lines[lineIndex] = leading + "Disabled = false"
+            }
+        }
     }
     public func value(section: String, key: String) -> String {
         sections.filter { !$0.commented && $0.name.caseInsensitiveCompare(section) == .orderedSame }

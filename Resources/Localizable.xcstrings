@@ -1,6 +1,130 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "投币服务尚未就绪。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "投币服务尚未就绪。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "The credit service is not ready yet."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "クレジットサービスはまだ準備できていません。"}}
+      }
+    },
+    "正在投币…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在投币…"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Adding credit…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "クレジットを追加しています…"}}
+      }
+    },
+    "已添加一次点数。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已添加一次点数。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "One credit added."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "クレジットを1回追加しました。"}}
+      }
+    },
+    "投币服务未响应，请确认 AquaMai 已加载。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "投币服务未响应，请确认 AquaMai 已加载。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "The credit service did not respond. Make sure AquaMai is loaded."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "クレジットサービスが応答しません。AquaMai が読み込まれているか確認してください。"}}
+      }
+    },
+    "投币": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "投币"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert credit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クレジットを追加"
+          }
+        }
+      }
+    },
+    "为当前游戏添加一次点数": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为当前游戏添加一次点数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add one credit to the current game"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のゲームにクレジットを1回追加します"
+          }
+        }
+      }
+    },
+    "启动时启用免费游玩": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动时启用免费游玩"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Free Play at launch"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動時にフリープレイを有効にする"
+          }
+        }
+      }
+    },
+    "只修改本次运行的会话配置，不会改动导入的 HDD。关闭后使用游戏原有付费模式。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只修改本次运行的会话配置，不会改动导入的 HDD。关闭后使用游戏原有付费模式。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes only this launch session and leaves the imported HDD untouched. Turn this off to use the game’s paid-play mode."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この起動セッションの設定だけを変更し、読み込んだ HDD は変更しません。オフにするとゲーム本来のコイン制を使用します。"
+          }
+        }
+      }
+    },
     "手台键盘": {
       "extractionState": "manual",
       "localizations": {
@@ -622,94 +746,163 @@
         }
       }
     },
-    "VPN 调试端口已可达，但系统调试组件未准备好。请查看连接详情后重试。": {
+    "数据传输已开启，但无法查询开发者镜像。请查看连接详情。": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VPN 调试端口已可达，但系统调试组件未准备好。请查看连接详情后重试。"
+            "value": "数据传输已开启，但无法查询开发者镜像。请查看连接详情。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The VPN debug port is reachable, but the system’s debugging components are not ready. Check Connection Details and try again."
+            "value": "Data transfer is on, but the developer disk image query failed. See Connection Details."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "VPN のデバッグポートには接続できますが、システムのデバッグコンポーネントの準備ができていません。「接続の詳細」を確認してから、もう一度お試しください。"
+            "value": "データ転送はオンですが、デベロッパディスクイメージを確認できません。「接続の詳細」をご覧ください。"
           }
         }
       }
     },
-    "VPN 调试端口已可达，但调试服务未能连接。请查看连接详情后重试。": {
+    "数据传输已开启，但无法连接 Instruments 服务。请查看连接详情。": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VPN 调试端口已可达，但调试服务未能连接。请查看连接详情后重试。"
+            "value": "数据传输已开启，但无法连接 Instruments 服务。请查看连接详情。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The VPN debug port is reachable, but the debugger couldn’t connect. Check Connection Details and try again."
+            "value": "Data transfer is on, but the Instruments service is unreachable. See Connection Details."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "VPN のデバッグポートには接続できますが、デバッガに接続できませんでした。「接続の詳細」を確認してから、もう一度お試しください。"
+            "value": "データ転送はオンですが、Instruments サービスに接続できません。「接続の詳細」をご覧ください。"
           }
         }
       }
     },
-    "正在检查本机调试连接…": {
+    "已连接 Instruments，但无法连接系统调试服务。请查看连接详情。": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在检查本机调试连接…"
+            "value": "已连接 Instruments，但无法连接系统调试服务。请查看连接详情。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Checking the local debug connection…"
+            "value": "Instruments is connected, but the system debugging service is unreachable. See Connection Details."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ローカルのデバッグ接続を確認中…"
+            "value": "Instruments に接続しましたが、システムのデバッグサービスに接続できません。「接続の詳細」をご覧ください。"
           }
         }
       }
     },
-    "本机调试端口未响应": {
+    "数据传输端口可用，但系统调试组件尚未就绪。请查看连接详情后重试。": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机调试端口未响应"
+            "value": "数据传输端口可用，但系统调试组件尚未就绪。请查看连接详情后重试。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The local debug port did not respond"
+            "value": "The data transfer port is reachable, but the system debugging components aren’t ready. Check Connection Details and try again."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ローカルのデバッグポートが応答しません"
+            "value": "データ転送用ポートに接続できますが、システムのデバッグ機能の準備ができていません。「接続の詳細」を確認してから、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "数据传输端口可用，但无法连接调试服务。请查看连接详情后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据传输端口可用，但无法连接调试服务。请查看连接详情后重试。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The data transfer port is reachable, but the debugging service is unavailable. Check Connection Details and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データ転送用ポートに接続できますが、デバッグサービスに接続できません。「接続の詳細」を確認してから、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "正在检查数据传输连接…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查数据传输连接…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the data transfer connection…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データ転送の接続を確認中…"
+          }
+        }
+      }
+    },
+    "数据传输端口未响应": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据传输端口未响应"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The data transfer port isn’t responding"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データ転送用ポートから応答がありません"
           }
         }
       }
@@ -10192,7 +10385,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Airmai Cardを開く"
+            "value": "Airmai Card を開く"
           }
         }
       }
@@ -15487,6 +15680,166 @@
             "value": "選択したフォルダを読み込めませんでした。「ファイル」で解凍済みの HDD を「この iPhone 内」または「この iPad 内」に移動し、選び直してください。"
           }
         }
+      }
+    },
+    "Airmai Card 数据传输": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "Airmai Card 数据传输"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Airmai Card Data Transfer"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Airmai Card のデータ転送"}}
+      }
+    },
+    "启动时会自动准备 JIT，必要时会打开 Airmai Card 开启数据传输。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "启动时会自动准备 JIT，必要时会打开 Airmai Card 开启数据传输。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "JIT is prepared automatically at launch. If needed, AirmaiDX opens Airmai Card to turn on data transfer."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "起動時に JIT を自動で準備します。必要に応じて Airmai Card を開き、データ転送をオンにします。"}}
+      }
+    },
+    "数据传输与设备配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "数据传输与设备配对"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Data Transfer and Device Pairing"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "データ転送とデバイスのペアリング"}}
+      }
+    },
+    "数据传输已开启，但 iOS 调试服务未响应": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "数据传输已开启，但 iOS 调试服务未响应"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Data transfer is on, but the iOS debugging service isn’t responding"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "データ転送はオンですが、iOS のデバッグサービスから応答がありません"}}
+      }
+    },
+    "数据传输无法连接？": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "数据传输无法连接？"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Trouble connecting for data transfer?"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "データ転送に接続できない場合"}}
+      }
+    },
+    "请确认已在 Airmai Card 首页开启数据传输。如果正在使用其他 VPN，请先断开后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "请确认已在 Airmai Card 首页开启数据传输。如果正在使用其他 VPN，请先断开后重试。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Make sure data transfer is on in the Home tab of Airmai Card. Disconnect any other VPN and try again."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Airmai Card のホームでデータ転送がオンになっていることを確認してください。他の VPN を使用中の場合は、切断してからもう一度お試しください。"}}
+      }
+    },
+    "在 Mac 上为本次运行准备 JIT，再点「启动 HDD」。此方式无需开启 Airmai Card 的数据传输。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在 Mac 上为本次运行准备 JIT，再点「启动 HDD」。此方式无需开启 Airmai Card 的数据传输。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Prepare JIT on your Mac for this session, then tap Launch HDD. You don’t need to turn on data transfer in Airmai Card."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Mac で今回の JIT を準備してから「HDD を起動」をタップしてください。Airmai Card のデータ転送をオンにする必要はありません。"}}
+      }
+    },
+    "当前签名不支持内置调试连接。使用免费 Apple ID 时，请安装 Personal 版，并在 Airmai Card 中开启数据传输。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前签名不支持内置调试连接。使用免费 Apple ID 时，请安装 Personal 版，并在 Airmai Card 中开启数据传输。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "This signature doesn’t support the built-in debugging connection. If you use a free Apple ID, install the Personal build and turn on data transfer in Airmai Card."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "この署名では内蔵デバッグ接続を利用できません。無料の Apple ID を使用する場合は Personal 版をインストールし、Airmai Card でデータ転送をオンにしてください。"}}
+      }
+    },
+    "无法打开 Airmai Card。请从主屏幕手动打开。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法打开 Airmai Card。请从主屏幕手动打开。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Couldn’t open Airmai Card. Open it from the Home Screen."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Airmai Card を開けませんでした。ホーム画面から開いてください。"}}
+      }
+    },
+    "无法连接调试服务。请确认已在 Airmai Card 中开启数据传输，并在系统设置中开启开发者模式后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法连接调试服务。请确认已在 Airmai Card 中开启数据传输，并在系统设置中开启开发者模式后重试。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Couldn’t connect to the debugging service. Turn on data transfer in Airmai Card and Developer Mode in Settings, then try again."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "デバッグサービスに接続できません。Airmai Card のデータ転送と「設定」のデベロッパモードをオンにしてから、もう一度お試しください。"}}
+      }
+    },
+    "未检测到 Airmai Card 的数据传输连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "未检测到 Airmai Card 的数据传输连接"}},
+        "en": {"stringUnit": {"state": "translated", "value": "No data transfer connection detected from Airmai Card"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Airmai Card のデータ転送接続が見つかりません"}}
+      }
+    },
+    "正在通过 Airmai Card 的数据传输功能连接本机调试服务…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在通过 Airmai Card 的数据传输功能连接本机调试服务…"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Connecting to the local debugging service using Airmai Card Data Transfer…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Airmai Card のデータ転送機能を使って、このデバイスのデバッグサービスに接続中…"}}
+      }
+    },
+    "确认 AirmaiDX 的本地网络权限已开启，连接 Wi-Fi 后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "确认 AirmaiDX 的本地网络权限已开启，连接 Wi-Fi 后再试。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Allow AirmaiDX to access the local network, connect to Wi-Fi, and try again."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "AirmaiDX のローカルネットワークへのアクセスを許可し、Wi-Fi に接続してから、もう一度お試しください。"}}
+      }
+    },
+    "确认开发者模式已开启，并允许 AirmaiDX 使用本地网络。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "确认开发者模式已开启，并允许 AirmaiDX 使用本地网络。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Make sure Developer Mode is on and allow AirmaiDX to access the local network."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "デベロッパモードがオンであることを確認し、AirmaiDX のローカルネットワークへのアクセスを許可してください。"}}
+      }
+    },
+    "请确认系统已开启开发者模式，并保持 Airmai Card 的数据传输处于开启状态。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "请确认系统已开启开发者模式，并保持 Airmai Card 的数据传输处于开启状态。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Make sure Developer Mode is on and keep data transfer enabled in Airmai Card."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "デベロッパモードがオンであることを確認し、Airmai Card のデータ転送をオンのままにしてください。"}}
+      }
+    },
+    "设备已配对。启动时如需数据传输，会自动打开 Airmai Card。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "设备已配对。启动时如需数据传输，会自动打开 Airmai Card。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Device paired. Airmai Card opens automatically if data transfer is needed at launch."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "デバイスはペアリング済みです。起動時にデータ転送が必要な場合は、Airmai Card が自動で開きます。"}}
+      }
+    },
+    "请先安装 Airmai Card，然后在首页开启数据传输。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "请先安装 Airmai Card，然后在首页开启数据传输。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Install Airmai Card, then turn on data transfer on its Home tab."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Airmai Card をインストールし、ホームでデータ転送をオンにしてください。"}}
+      }
+    },
+    "连接超时。请确认已在 Airmai Card 中开启数据传输，设备已配对且开发者模式已开启。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "连接超时。请确认已在 Airmai Card 中开启数据传输，设备已配对且开发者模式已开启。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "The connection timed out. Make sure data transfer is on in Airmai Card, the device is paired, and Developer Mode is on."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "接続がタイムアウトしました。Airmai Card のデータ転送とデベロッパモードがオンで、デバイスがペアリング済みであることを確認してください。"}}
+      }
+    },
+    "首次使用需完成设备配对。启动时如需数据传输，会自动打开 Airmai Card。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "首次使用需完成设备配对。启动时如需数据传输，会自动打开 Airmai Card。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Pair your device before the first launch. Airmai Card opens automatically if data transfer is needed at launch."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "初回にデバイスをペアリングしてください。起動時にデータ転送が必要な場合は、Airmai Card が自動で開きます。"}}
+      }
+    },
+    "首次启动时，AirmaiDX 会请求 Airmai Card 开启数据传输，然后返回这里完成设备配对。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "首次启动时，AirmaiDX 会请求 Airmai Card 开启数据传输，然后返回这里完成设备配对。"}},
+        "en": {"stringUnit": {"state": "translated", "value": "On first launch, AirmaiDX asks Airmai Card to turn on data transfer, then returns here to finish pairing your device."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "初回起動時に AirmaiDX が Airmai Card にデータ転送の開始を依頼し、ここに戻ってデバイスのペアリングを完了します。"}}
       }
     }
   },

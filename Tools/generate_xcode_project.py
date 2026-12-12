@@ -5,7 +5,7 @@ import json
 import shutil
 import sys
 import xml.etree.ElementTree as ET
-import plistlib
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +27,17 @@ def write(path, text):
     temporary.replace(path)
 
 
+def stage_stikjit():
+    # The Madeira binary predates the stable RSD handshake UUID fix.
+    destination = ROOT / 'build/local-jit-framework/StikJIT.framework'
+    archive = ROOT / 'Tools/StikJIT-2.0.1-e564574-ios.zip'
+    with zipfile.ZipFile(archive) as framework:
+        if destination.exists():
+            shutil.rmtree(destination)
+        framework.extractall(destination.parent)
+    (destination / 'StikJIT').chmod(0o755)
+
+
 def generate():
     handoff = ROOT.parent / 'airmai-card-companion/Sources/AirmaiCardCore/CardAppHandoff.swift'
     write(ROOT / 'Sources/Core/CardAppHandoff.swift', handoff.read_text())
@@ -35,19 +46,11 @@ def generate():
     personal_team = '--personal-team' in sys.argv
     built_in_tunnel = '--built-in-tunnel' in sys.argv
     if personal_team and built_in_tunnel:
-        raise SystemExit('--personal-team uses LocalDevVPN; it cannot include --built-in-tunnel.')
+        raise SystemExit('--personal-team uses the Airmai Card loopback proxy; it cannot include --built-in-tunnel.')
     project_name = 'AirmaiDXPersonal.xcodeproj' if personal_team else 'AirmaiDXiOS.xcodeproj'
-    build_number = '26' if personal_team else '12'
+    build_number = '37' if personal_team else '12'
     objects = {}
-    stik_source = ROOT / 'Engine/Madeira/app/Frameworks/StikJIT.xcframework/ios-arm64/StikJIT.framework'
-    stik_staged = ROOT / 'build/local-jit-framework/StikJIT.framework'
-    shutil.copytree(stik_source, stik_staged, dirs_exist_ok=True)
-    (stik_staged / 'Info.plist').write_bytes(plistlib.dumps({
-        'CFBundleExecutable': 'StikJIT', 'CFBundleIdentifier': 'com.airmai.stikjit',
-        'CFBundleName': 'StikJIT', 'CFBundlePackageType': 'FMWK',
-        'CFBundleShortVersionString': '1.0', 'CFBundleVersion': '1',
-        'MinimumOSVersion': '17.4', 'CFBundleSupportedPlatforms': ['iPhoneOS']
-    }))
+    stage_stikjit()
     wine_runtime = '--wine-runtime' in sys.argv
     if wine_runtime:
         # The original IPA payload is a separate copy, not a symlink into the
@@ -230,7 +233,7 @@ def generate():
                                    else 'Sources/App/AirmaiDXTunnel.entitlements' if built_in_tunnel
                                    else 'Sources/App/AirmaiDXiOS.entitlements'),
         'CODE_SIGN_STYLE': 'Automatic',
-        'DEVELOPMENT_TEAM': 'GB7T7T6BZF',
+        'DEVELOPMENT_TEAM': '',
         'ASSETCATALOG_COMPILER_APPICON_NAME': 'AppIcon',
         'ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS': 'YES',
         'LD_RUNPATH_SEARCH_PATHS': ['$(inherited)', '@executable_path/Frameworks'],
@@ -260,7 +263,7 @@ def generate():
     test_config = config_list('test-config', {
         **common, 'PRODUCT_NAME': 'AirmaiDXRuntimeCoreTests', 'PRODUCT_BUNDLE_IDENTIFIER': 'com.airmai.runtime.tests',
         'GENERATE_INFOPLIST_FILE': 'YES', 'LD_RUNPATH_SEARCH_PATHS': ['$(inherited)', '@loader_path/Frameworks'],
-        'CODE_SIGN_STYLE': 'Automatic', 'DEVELOPMENT_TEAM': 'GB7T7T6BZF'
+        'CODE_SIGN_STYLE': 'Automatic', 'DEVELOPMENT_TEAM': ''
     })
 
     helper_product = obj('jit-helper-product', 'PBXFileReference', explicitFileType='wrapper.app-extension',
@@ -278,7 +281,7 @@ def generate():
         **common, 'PRODUCT_NAME': 'AirmaiJITHelper',
         'PRODUCT_BUNDLE_IDENTIFIER': 'com.airmai.AirmaiDX.runtime.jithelper',
         'INFOPLIST_FILE': 'Sources/JITHelper/Info.plist', 'GENERATE_INFOPLIST_FILE': 'NO',
-        'CODE_SIGN_STYLE': 'Automatic', 'DEVELOPMENT_TEAM': 'GB7T7T6BZF',
+        'CODE_SIGN_STYLE': 'Automatic', 'DEVELOPMENT_TEAM': '',
         'SKIP_INSTALL': 'YES', 'APPLICATION_EXTENSION_API_ONLY': 'YES',
         'SUPPORTED_PLATFORMS': ['iphoneos'], 'SUPPORTS_MACCATALYST': 'NO',
         'CURRENT_PROJECT_VERSION': build_number, 'MARKETING_VERSION': '0.1.0',
@@ -321,7 +324,7 @@ def generate():
             'PRODUCT_BUNDLE_IDENTIFIER': 'com.airmai.AirmaiDX.runtime.jittunnel',
             'INFOPLIST_FILE': 'Sources/JITTunnel/Info.plist', 'GENERATE_INFOPLIST_FILE': 'NO',
             'CODE_SIGN_ENTITLEMENTS': 'Sources/JITTunnel/NetworkExtension.entitlements',
-            'CODE_SIGN_STYLE': 'Automatic', 'DEVELOPMENT_TEAM': 'GB7T7T6BZF',
+            'CODE_SIGN_STYLE': 'Automatic', 'DEVELOPMENT_TEAM': '',
             'SKIP_INSTALL': 'YES', 'APPLICATION_EXTENSION_API_ONLY': 'YES',
             'SUPPORTED_PLATFORMS': ['iphoneos'], 'SUPPORTS_MACCATALYST': 'NO',
             'CURRENT_PROJECT_VERSION': '12', 'MARKETING_VERSION': '0.1.0',

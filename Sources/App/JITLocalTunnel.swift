@@ -4,10 +4,30 @@ import Network
 import NetworkExtension
 import UIKit
 
-@MainActor enum ExternalJITVPN {
-    static let storeURL = URL(string: "https://apps.apple.com/app/id6755608044")!
-    // LocalDevVPN's documented URL handler initiates the connection in its own app.
-    static let connectURL = URL(string: "localdevvpn://enable")!
+struct AirmaiCardProxyReturn: Equatable {
+    let requestID: UUID
+    let connected: Bool
+    let eventID: UUID
+}
+
+@MainActor enum AirmaiCardJITProxy {
+    static var isInstalled: Bool {
+        UIApplication.shared.canOpenURL(URL(string: "airmaicard://jit-proxy/enable")!)
+    }
+
+    static func enableURL(requestID: UUID) -> URL? {
+        var components = URLComponents()
+        components.scheme = "airmaicard"
+        components.host = "jit-proxy"
+        components.path = "/enable"
+        components.queryItems = [URLQueryItem(name: "request", value: requestID.uuidString)]
+        return components.url
+    }
+
+    static let homeURL = URL(string: "airmaicard://jit-proxy/home")!
+}
+
+@MainActor enum JITTunnelConnection {
 
     enum Connection: String, Sendable {
         case reachable, noTunnel, debugPortUnavailable, remotePairingPortUnavailable
@@ -16,10 +36,6 @@ import UIKit
     struct Check: Sendable {
         let connection: Connection
         let remotePairingPort: UInt16?
-    }
-
-    static var isInstalled: Bool {
-        UIApplication.shared.canOpenURL(connectURL)
     }
 
     static func waitForConnection(afterReturn: Bool) async -> Check {

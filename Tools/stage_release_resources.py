@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the generated runtime resources from the verified Build 26 IPA."""
+"""Stage the generated runtime resources from the verified Build 37 IPA."""
 
 import argparse
 import hashlib
@@ -8,7 +8,7 @@ import shutil
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD_26_SHA256 = "d0baae167f90de65a318f30edd9c9516f498915b03696490accab221ae0ba353"
+BUILD_37_SHA256 = "9b42d7f37ef50aa3307bdbeacf26166fe48bf1d8aeab0f3be68166b41cfb5e74"
 APP = "Payload/AirmaiDX.app/"
 RUNTIME_DIRS = {"aarch64-windows", "arm64ec-windows", "nls"}
 RUNTIME_FILES = {"prefix-template.tar.gz", "cacert.pem"}
@@ -32,8 +32,8 @@ def main():
     parser.add_argument("ipa", type=Path)
     args = parser.parse_args()
     with args.ipa.open("rb") as binary:
-        if hashlib.file_digest(binary, "sha256").hexdigest() != BUILD_26_SHA256:
-            parser.error("This is not the exact public LocalDevVPN Build 26 IPA.")
+        if hashlib.file_digest(binary, "sha256").hexdigest() != BUILD_37_SHA256:
+            parser.error("This is not the exact public Airmai Card Build 37 IPA.")
     count = 0
     with zipfile.ZipFile(args.ipa) as ipa:
         for entry in ipa.infolist():

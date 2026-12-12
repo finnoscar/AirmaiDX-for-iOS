@@ -75,6 +75,42 @@ static std::atomic<bool> session_started{false};
 static std::atomic<bool> pool_ready{false};
 static std::atomic<bool> layer_ready{false};
 
+// Wine's iOS wineserver stores its socket and lock files below
+// WINEPREFIX/.wineserver. It refuses to start when a stale directory has
+// group/other permission bits, which can happen after a prefix is extracted
+// from an archive or restored by Files. This directory is transient state;
+// remove it before a new app-owned session and let wineserver recreate it
+// with 0700. Refuse symlinks and foreign ownership so a bad prefix cannot
+// make the launcher remove anything outside its own directory.
+static int airmai_prepare_wineserver_state(const char *prefix) {
+    if (!prefix || !prefix[0]) return -7;
+
+    struct stat prefix_info = {};
+    if (lstat(prefix, &prefix_info) != 0) {
+        return errno == ENOENT ? 0 : -7;
+    }
+    if (!S_ISDIR(prefix_info.st_mode) || S_ISLNK(prefix_info.st_mode) ||
+        prefix_info.st_uid != getuid()) return -7;
+
+    NSString *prefix_path = [NSString stringWithUTF8String:prefix];
+    if (!prefix_path) return -7;
+    NSString *server_path = [prefix_path stringByAppendingPathComponent:@".wineserver"];
+    const char *server = server_path.fileSystemRepresentation;
+    struct stat server_info = {};
+    if (lstat(server, &server_info) != 0) {
+        return errno == ENOENT ? 0 : -7;
+    }
+    if (!S_ISDIR(server_info.st_mode) || S_ISLNK(server_info.st_mode) ||
+        server_info.st_uid != getuid()) return -7;
+
+    // Repair the directory itself before removing its stale contents. The
+    // parent is app-owned, so this does not grant access to other users.
+    if (chmod(server, 0700) != 0) return -8;
+    NSError *error = nil;
+    if (![[NSFileManager defaultManager] removeItemAtPath:server_path error:&error]) return -8;
+    return 0;
+}
+
 // Readable directly with SBProcess.ReadMemory after Wine takes ownership of
 // its Mach exception ports. No injected Objective-C expression is required.
 extern "C" {
@@ -394,6 +430,8 @@ extern "C" int airmai_wine_start(const char *prefix, const char *executable, con
         char value[32];
         snprintf(value, sizeof(value), "%d", width); setenv("MADEIRA_SCREEN_W", value, 1);
         snprintf(value, sizeof(value), "%d", height); setenv("MADEIRA_SCREEN_H", value, 1);
+        const int wineserver_state = airmai_prepare_wineserver_state(prefix);
+        if (wineserver_state != 0) return wineserver_state;
         if (wineserver_start(prefix) != 0) return -4;
         for (int attempt = 0; attempt < 3000; ++attempt) {
             if (wineserver_is_ready()) {
